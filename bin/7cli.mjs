@@ -596,11 +596,21 @@ async function main() {
       if (!n) writeLine(dim('  No older messages.'));
       return;
     }
+    const richMeta = (p) => {
+      const bits = [];
+      if (p.doing) bits.push(sanitize(p.doing).replace(/\s+/g, ' ').trim());
+      if (Array.isArray(p.party) && p.party.length === 2) bits.push(`(${p.party[0]}/${p.party[1]})`);
+      if (typeof p.since === 'number') {
+        const m = Math.floor((Date.now() - p.since) / 60_000);
+        if (m >= 1) bits.push(m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`);
+      }
+      return bits.length ? dim(` · ${bits.join(' ')}`) : '';
+    };
     if (text === '/who') {
       await refreshTags();
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ')}`).join('\n'));
+      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => `${hexBadge(p.tag, p.colour, p.join || p.url)}${richMeta(p)}`).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -642,10 +652,12 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ');
+      const badges = live.map((p) => `${hexBadge(p.tag, p.colour, p.join || p.url)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
-      writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
+      const joinUrl = live.find((p) => safeHttpUrl(p.join))?.join;
+      const joinLine = joinUrl ? `\n  ${dim('join:')} ${osc8(joinUrl, cyan(joinUrl), NO_COLOR)}` : '';
+      writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}${joinLine}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
       return;
     }
 
