@@ -337,9 +337,9 @@ async function main() {
       const rest = tags.slice(1);
       const firstLen = first ? sanitize(first.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
       const badge = first
-        ? hexBadge(first.tag, first.colour, first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
+        ? hexBadge(first.tag, first.colour, first.join || first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
         : ' '.repeat(TAG_SLOT);
-      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ') : '';
+      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ') : '';
       speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}${extra}:`;
     } else {
       speaker = ` ${' '.repeat(TAG_SLOT)}`;
@@ -600,7 +600,7 @@ async function main() {
       await refreshTags();
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ')}`).join('\n'));
+      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -642,7 +642,7 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ');
+      const badges = live.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
       writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
