@@ -8,7 +8,8 @@
     "node": ">=20"
   },
   "bin": {
-    "7cli": "./bin/7cli.mjs"
+    "7cli": "./bin/7cli.mjs",
+    "777-rpc": "./bin/777-rpc.mjs"
   },
   "scripts": {
     "start": "node bin/7cli.mjs",

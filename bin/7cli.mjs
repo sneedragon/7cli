@@ -8,6 +8,7 @@ import { clearSession, loadSession, saveSession, sessionPath } from '../lib/sess
 import { firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, defaultLogPath, sendNotify } from '../lib/extras.mjs';
+import { DEFAULT_CLIENT_ID, DiscordBridge } from '../lib/discord-rpc.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -147,12 +148,14 @@ async function main() {
     console.log([
       `7cli v${VERSION} — terminal client for remilia.net global chat (777.network)`,
       '',
-      'Usage: 7cli [--images] [--notify] [--log] [--no-presence] [--update] [--logout] [--help]',
+      'Usage: 7cli [--images] [--notify] [--log] [--rpc] [--rpc-id <id>] [--no-presence] [--update] [--logout] [--help]',
       '',
       'Options:',
       '  --images          Auto-preview incoming images inline in the terminal',
       '  --notify          Desktop notifications on mentions, replies, and alert words',
       '  --log             Append chat lines to ~/.local/share/7cli/chat.log',
+      '  --rpc             Mirror your live 777.network game status to local Discord',
+      '  --rpc-id <id>     Discord Application ID (or set DISCORD_CLIENT_ID)',
       '  --no-presence     Hide your 7CLI tag and do not report live presence',
       '  --update          Check GitHub for a newer release and exit',
       '  --logout          Sign out and remove saved session',
@@ -180,6 +183,9 @@ async function main() {
 
   let presenceOn = !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
   let autoImages = args.includes('--images') || process.env.SEVENCLI_IMAGES === '1';
+  const rpcIdIdx = args.indexOf('--rpc-id');
+  const rpcClientId = (rpcIdIdx >= 0 && args[rpcIdIdx + 1]) || process.env.DISCORD_CLIENT_ID || DEFAULT_CLIENT_ID;
+  let rpcOn = args.includes('--rpc') || process.env.SEVENCLI_RPC === '1';
 
   if (args.includes('--logout')) {
     const s = loadSession(file);
@@ -234,7 +240,7 @@ async function main() {
     '/claim', '/hunt', '/ubc', '/cheese', '/junk', '/faucet', '/cd', '/cooldowns',
     '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
     '/mute-files', '/export', '/import', '/alert', '/bell', '/notify', '/log',
-    '/presence', '/roll', '/flip', '/shrug', '/logout', '/quit',
+    '/presence', '/rpc', '/roll', '/flip', '/shrug', '/logout', '/quit',
   ];
 
   const numById = new Map();
@@ -506,6 +512,13 @@ async function main() {
 
   const pingTimer = setInterval(() => { if (presenceOn) void hub.ping(session.cliToken); }, 60_000);
   const tagTimer = setInterval(() => { void refreshTags(); }, 45_000);
+  const rpc = new DiscordBridge({
+    handle: session.handle,
+    clientId: rpcClientId,
+    hubUrl: HUB_URL,
+    log: (m) => writeLine(dim(`  [rpc] ${m}`)),
+  });
+  if (rpcOn) rpcOn = rpc.start();
 
   let exiting = false;
   async function shutdown(code = 0) {
@@ -513,6 +526,7 @@ async function main() {
     exiting = true;
     clearInterval(pingTimer);
     clearInterval(tagTimer);
+    rpc.stop();
     chat.stop();
     rl.close();
     if (presenceOn) await hub.leave(session.cliToken).catch(() => {});
@@ -621,6 +635,18 @@ async function main() {
       } else {
         await hub.leave(session.cliToken);
         writeLine(dim('  Presence off (7CLI tag hidden, not counted).'));
+      }
+      return;
+    }
+    if (text === '/rpc' || text === '/rpc on' || text === '/rpc off') {
+      const want = text === '/rpc on' ? true : text === '/rpc off' ? false : !rpcOn;
+      if (want) {
+        rpcOn = rpc.start();
+        if (rpcOn) writeLine(green('  Discord Rich Presence on.'));
+      } else {
+        rpc.stop();
+        rpcOn = false;
+        writeLine(dim('  Discord Rich Presence off.'));
       }
       return;
     }
