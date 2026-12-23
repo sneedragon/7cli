@@ -26,8 +26,9 @@ curl -fsSL "$URL" -o "$TMP/7cli.tar.gz"
 rm -rf "$DEST"
 mkdir -p "$DEST" "$BIN_DIR"
 tar -xzf "$TMP/7cli.tar.gz" -C "$DEST"
-chmod +x "$DEST/bin/7cli.mjs"
+chmod +x "$DEST/bin/7cli.mjs" "$DEST/bin/777-rpc.mjs"
 ln -sfn "$DEST/bin/7cli.mjs" "$BIN_DIR/7cli"
+ln -sfn "$DEST/bin/777-rpc.mjs" "$BIN_DIR/777-rpc"
 
 echo "Installed 7cli to $BIN_DIR/7cli"
 case ":$PATH:" in

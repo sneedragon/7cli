@@ -38,6 +38,8 @@ try {
 
   $cmd = "@echo off`r`n$nodeExe `"%~dp07cli.mjs`" %*`r`n"
   Set-Content -Path (Join-Path $binDir "7cli.cmd") -Value $cmd -Encoding ASCII
+  $rpcCmd = "@echo off`r`n$nodeExe `"%~dp0777-rpc.mjs`" %*`r`n"
+  Set-Content -Path (Join-Path $binDir "777-rpc.cmd") -Value $rpcCmd -Encoding ASCII
 
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   if (-not $userPath -or -not ($userPath.Split(";") -contains $binDir)) {
