@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { HubClient } from '../lib/hub.mjs';
+import { HubClient, joinURL } from '../lib/hub.mjs';
 import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
 import { allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
@@ -160,9 +160,24 @@ describe('7cli', () => {
       const res = importFilters(imported, exportFilters(reloaded));
       assert.equal(res.users, 2);
       assert.equal(res.keywords, 1);
+
+      // filesOnly hides attachments without filtering text
+      imported.muted.picguy = { files: true, filesOnly: true };
+      const fg = evaluate(imported, { handle: 'picguy', text: 'nice pic', id: '5' });
+      assert.equal(fg.filtered, false);
+      assert.equal(fg.hideFiles, true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('validates same-origin joinURLs, skips full rooms, and unescapes // literal slash', () => {
+    assert.equal(joinURL({ url: 'https://game.example/', join: '?room=4NHVM', party: [2, 4] }), 'https://game.example/?room=4NHVM');
+    assert.equal(joinURL({ url: 'https://game.example/', join: 'https://evil.example/?room=x' }), null);
+    assert.equal(joinURL({ url: 'https://game.example/', join: '?room=FULL1', party: [4, 4] }), null);
+    assert.equal(joinURL({ url: 'https://game.example/', join: '//evil.example/room' }), null);
+    assert.equal(RChat.command('//hello'), '/hello');
+    assert.equal(RChat.command('/unknown'), null);
   });
 
   it('compares semver, checks updates, and appends chat logs', async () => {

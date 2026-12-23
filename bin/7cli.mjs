@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
-import { HubClient } from '../lib/hub.mjs';
+import { HubClient, joinURL } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
 import { firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
@@ -343,9 +343,9 @@ async function main() {
       const rest = tags.slice(1);
       const firstLen = first ? sanitize(first.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
       const badge = first
-        ? hexBadge(first.tag, first.colour, first.join || first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
+        ? hexBadge(first.tag, first.colour, joinURL(first) || first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
         : ' '.repeat(TAG_SLOT);
-      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, p.join || p.url)).join(' ') : '';
+      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, joinURL(p) || p.url)).join(' ') : '';
       speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}${extra}:`;
     } else {
       speaker = ` ${' '.repeat(TAG_SLOT)}`;
@@ -624,7 +624,7 @@ async function main() {
       await refreshTags();
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => `${hexBadge(p.tag, p.colour, p.join || p.url)}${richMeta(p)}`).join(' ')}`).join('\n'));
+      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => `${hexBadge(p.tag, p.colour, joinURL(p) || p.url)}${richMeta(p)}`).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -678,10 +678,10 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.map((p) => `${hexBadge(p.tag, p.colour, p.join || p.url)}${richMeta(p)}`).join(' ');
+      const badges = live.map((p) => `${hexBadge(p.tag, p.colour, joinURL(p) || p.url)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
-      const joinUrl = live.find((p) => safeHttpUrl(p.join))?.join;
+      const joinUrl = live.map((p) => joinURL(p)).find(Boolean);
       const joinLine = joinUrl ? `\n  ${dim('join:')} ${osc8(joinUrl, cyan(joinUrl), NO_COLOR)}` : '';
       writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}${joinLine}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
       return;
@@ -698,7 +698,9 @@ async function main() {
       }
       const mode = muteM[2]?.toLowerCase();
       if (mode && !MODES.includes(mode)) { writeLine(yellow(`  Modes: ${MODES.join(', ')}`)); return; }
-      prefs.muted[target] = { ...(prefs.muted[target] || {}), ...(mode ? { mode } : {}) };
+      const prev = prefs.muted[target] || {};
+      const nextEntry = { ...(prev.files ? { files: true } : {}), ...(mode ? { mode } : prev.mode ? { mode: prev.mode } : {}) };
+      prefs.muted[target] = nextEntry;
       persistPrefs();
       writeLine(green(`  Muted ~${target}${mode ? ` (${mode})` : ''}.`));
       return;
@@ -717,10 +719,16 @@ async function main() {
     const mfM = /^\/mute-files\s+[@~]?(\S+)(?:\s+(on|off))?$/i.exec(text);
     if (mfM) {
       const h = mfM[1].toLowerCase();
-      const cur = !!prefs.muted[h]?.files;
+      const prev = prefs.muted[h];
+      const cur = !!prev?.files;
       const next = mfM[2] ? mfM[2].toLowerCase() === 'on' : !cur;
-      prefs.muted[h] = { ...(prefs.muted[h] || {}), files: next };
-      if (!next) delete prefs.muted[h].files;
+      if (next) {
+        prefs.muted[h] = prev && !prev.filesOnly ? { ...prev, files: true } : { files: true, filesOnly: true };
+      } else if (prev?.filesOnly) {
+        delete prefs.muted[h];
+      } else if (prev) {
+        delete prev.files;
+      }
       persistPrefs();
       writeLine(green(`  Permanent attachment hide for ~${h}: ${next ? 'on' : 'off'}.`));
       return;
@@ -760,7 +768,7 @@ async function main() {
 
     if (text === '/muted' || text === '/stats') {
       const st = avoidedStats(prefs);
-      const users = Object.entries(prefs.muted).map(([h, v]) => `~${h}${v.mode ? `(${v.mode})` : ''}${v.files ? '[no-files]' : ''}`);
+      const users = Object.entries(prefs.muted).map(([h, v]) => `~${h}${v.mode ? `(${v.mode})` : ''}${v.filesOnly ? '[files-only]' : v.files ? '[no-files]' : ''}`);
       const kws = prefs.keywords.map((k) => `${k.word}${k.whole ? '[word]' : ''}`);
       writeLine([
         `  Filter: mode=${bold(prefs.mode)} · ${prefs.paused ? yellow('paused') : green('active')} · hide-files=${prefs.hideFiles ? 'on' : 'off'}`,
