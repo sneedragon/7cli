@@ -4,6 +4,7 @@ import Observation
 @MainActor @Observable
 final class Session {
     let client: Client
+    private let preferences: UserDefaults
     var handle: String?
     private(set) var muted = Set<String>()
     var visibleMessages: [Message] { muted.isEmpty ? messages : messages.filter { !muted.contains($0.handle) } }
@@ -23,7 +24,13 @@ final class Session {
     var login: Login?
     var starting = false
     var demo = false
-    var sharing = false
+    var sharing = false {
+        didSet {
+            if let handle, !demo {
+                preferences.set(sharing, forKey: "presence." + handle.lowercased())
+            }
+        }
+    }
     private var byID: [String: Message] = [:]
     private(set) var messages: [Message] = [] {
         didSet {
@@ -37,7 +44,29 @@ final class Session {
         return message
     }
 
-    var tags: [String: [Tag]] = [:]
+    func isMention(_ message: Message) -> Bool {
+        guard let me = handle?.lowercased(), !me.isEmpty, message.handle != me else { return false }
+        if let parent = message.reply, byID[parent]?.handle == me { return true }
+        guard message.text.contains("~") || message.text.contains("@") else { return false }
+        let words = message.text.lowercased().split { !$0.isLetter && !$0.isNumber && !"_-.~@".contains($0) }
+        return words.contains { word in
+            guard word.first == "~" || word.first == "@" else { return false }
+            let name = word.dropFirst()
+            return name == me || (name.last == "." && name.dropLast() == me)
+        }
+    }
+
+    func nextMention(in unread: ArraySlice<Message>) -> String? {
+        unread.first { isMention($0) }?.id
+    }
+
+    func layerMessages(after id: String?) -> [Message] {
+        let me = handle?.lowercased()
+        return messages.suffix(Message.newCount(in: messages, after: id))
+            .filter { $0.handle != me && !muted.contains($0.handle) }
+    }
+
+    private var tags: [String: [Tag]] = [:]
     var error: String?
     var status: String?
     private var messageText = ""
@@ -59,6 +88,9 @@ final class Session {
     var showWho = false
     var arcade: Arcade?
     var layerOpen = false
+    var layerProfiles: [String: LayerProfile] {
+        didSet { preferences.set(try? JSONEncoder().encode(layerProfiles), forKey: "layer.profiles") }
+    }
 
     var room: GameRoom?
     var showBeetle = false
@@ -71,14 +103,28 @@ final class Session {
     private var fetching = false
     private var nextTags = Date.distantPast
     private var tagsFetched = Date.distantPast
+    private var fetchingTags = false
 
-    func invites(_ handle: String) -> [Tag] {
-        guard Date.now.timeIntervalSince(tagsFetched) < 150 else { return [] }
+    func activity(_ handle: String, at now: Date = .now) -> [Tag] {
+        guard !muted.contains(handle), demo || now.timeIntervalSince(tagsFetched) < 150 else { return [] }
         return tags[handle, default: []]
     }
 
-    init(client: Client = Client(), restore: Bool = true) {
+    func roster(at now: Date) -> [String] {
+        let speakers = Set(visibleMessages.map(\.handle))
+        return speakers.map { handle in
+            let games = activity(handle, at: now)
+            let rank = games.isEmpty ? 2 : games.contains { $0.joinURL != nil } ? 0 : 1
+            return (rank, handle)
+        }.sorted(by: <).map(\.1)
+    }
+
+    init(client: Client = Client(), restore: Bool = true, preferences: UserDefaults = .standard) {
         self.client = client
+        self.preferences = preferences
+        layerProfiles = preferences.data(forKey: "layer.profiles").flatMap {
+            try? JSONDecoder().decode([String: LayerProfile].self, from: $0)
+        } ?? [:]
         if restore {
             do {
                 try client.restore()
@@ -89,7 +135,8 @@ final class Session {
 
     private func signedIn(_ user: String) {
         handle = user
-        muted = Set(UserDefaults.standard.stringArray(forKey: "muted." + user.lowercased()) ?? [])
+        sharing = preferences.bool(forKey: "presence." + user.lowercased())
+        muted = Set(preferences.stringArray(forKey: "muted." + user.lowercased()) ?? [])
         if let interruptedDraft, interruptedDraft.user == user {
             messageText = interruptedDraft.text
             shortcut = interruptedDraft.shortcut
@@ -104,7 +151,7 @@ final class Session {
             muted.insert(name)
             if reply?.handle == name { reply = nil }
         } else { muted.remove(name) }
-        if !demo { UserDefaults.standard.set(Array(muted), forKey: "muted." + handle.lowercased()) }
+        if !demo { preferences.set(Array(muted), forKey: "muted." + handle.lowercased()) }
     }
 
     func start() async {
@@ -184,9 +231,12 @@ final class Session {
         layerOpen = false
         room = nil
         showBeetle = false
+        confirmLogout = false
         game = BeetlePanel()
         cursor = nil
         nextTags = .distantPast
+        tagsFetched = .distantPast
+        fetchingTags = false
     }
 
     func logout() async {
@@ -212,16 +262,38 @@ final class Session {
     }
 
     private func failed(_ issue: Error, polling: Bool = false) {
-        if Task.isCancelled { return }
+        // A shared token refresh can revoke the sign-in after the view stops polling.
         if issue as? ChatError == .expired {
             if let handle, !draft.isEmpty { interruptedDraft = (handle, messageText, shortcut, reply) }
             reset()
             error = issue.localizedDescription
+        } else if Task.isCancelled {
+            return
         } else if polling {
             status = issue.localizedDescription
         } else {
             error = issue.localizedDescription
         }
+    }
+
+    func refreshTags() async {
+        guard !demo, handle != nil, !fetchingTags else { return }
+        let handles = Set(visibleMessages.suffix(100).map(\.handle))
+        guard !handles.isEmpty else { tags = [:]; return }
+        let id = accountID
+        fetchingTags = true
+        let data = try? await client.hub("api/where", ["handles": handles.sorted()])
+        guard id == accountID else { return }
+        fetchingTags = false
+        guard !Task.isCancelled else { return }
+        nextTags = Date.now.addingTimeInterval(60)
+        guard let data, let locations = try? JSONDecoder().decode(Locations.self, from: data) else {
+            tags = [:]
+            tagsFetched = .distantPast
+            return
+        }
+        tagsFetched = .now
+        tags = locations.where
     }
 
     func follow() async {
@@ -232,21 +304,8 @@ final class Session {
         while !Task.isCancelled, id == accountID {
             await refresh()
             guard !Task.isCancelled, id == accountID else { return }
-            if nextTags < Date.now {
-                let handles = Set(visibleMessages.suffix(100).map(\.handle))
-                if !handles.isEmpty {
-                    nextTags = Date.now.addingTimeInterval(60)
-                    tagLookup = Task {
-                        let data = try? await client.hub("api/where", ["handles": Array(handles)])
-                        guard !Task.isCancelled, id == accountID else { return }
-                        guard let data, let locations = try? JSONDecoder().decode(Locations.self, from: data) else {
-                            tagsFetched = .distantPast
-                            return
-                        }
-                        tagsFetched = .now
-                        tags = locations.where
-                    }
-                }
+            if nextTags < Date.now && !fetchingTags {
+                tagLookup = Task { await refreshTags() }
             }
             try? await Task.sleep(for: .seconds(status == nil ? 4 : 30))
         }
@@ -277,9 +336,10 @@ final class Session {
             }
             guard id == accountID else { return }
             try Task.checkCancellation()
-            if older || messages.isEmpty || gap { cursor = page.has_more == false ? nil : page.next_cursor }
+            let replace = gap || (!older && page.has_more == false)
+            if older || messages.isEmpty || replace { cursor = page.has_more == false ? nil : page.next_cursor }
             if gap && cursor != nil { error = "Chat caught up. Use /older for earlier messages." }
-            var updated = Message.merged(gap ? [] : messages, with: batch, history: older)
+            var updated = Message.merged(replace ? [] : messages, with: batch, history: older)
             if older { historyLimit = max(historyLimit, updated.count) }
             if updated.count > historyLimit {
                 updated = Array(updated.suffix(historyLimit))
@@ -329,6 +389,19 @@ final class Session {
         guard let url = BeetleStatus.shelf(name) else { error = "Use /trophy [~handle]"; return }
         game.shelf = url
         showBeetle = true
+    }
+
+    func refreshLayerCooldowns() async {
+        guard layerOpen, !demo, handle != nil, !game.busy, !showBeetle else { return }
+        let id = accountID
+        let previous = game.updatedAt
+        do {
+            let status = try await client.beetleStatus()
+            guard id == accountID, !game.busy, previous == game.updatedAt else { return }
+            game.update(status)
+        } catch {
+            if id == accountID, error as? ChatError == .expired { failed(error) }
+        }
     }
 
     func beetle(_ action: BeetleAction? = nil) async {
@@ -383,6 +456,8 @@ final class Session {
     func openGame(_ game: Arcade) {
         if game == .layer {
             guard !demo, handle != nil else { return }
+            do { try client.prepareLayer() }
+            catch { failed(error); return }
             arcade = nil
             layerOpen = true
         } else {
@@ -398,21 +473,25 @@ final class Session {
             return
         }
         shortcut = nil
+        if command == "//" {
+            if !draft.hasPrefix("//") { draft = (draft.hasPrefix("/") ? "/" : "//") + draft }
+            return
+        }
         if draft.hasPrefix("/") && !draft.hasPrefix("//") {
             draft = String(draft.drop(while: { !$0.isWhitespace }).drop(while: \.isWhitespace))
         }
-        draft = command + (command == "//" ? "" : " ") + draft
+        draft = command + " " + draft
     }
 
-    func submit() async {
+    func submit(quickReply: String? = nil, onSent: () -> Void = {}) async {
         let original = draft
         let originalQuery = query
-        let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = (quickReply ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working, !line.isEmpty, handle != nil else { return }
+        if quickReply != nil && line.hasPrefix("/") { error = "Quick replies are plain text."; return }
         error = nil
-        let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
-        let command = parts[0].lowercased()
-        var rest = parts.count > 1 ? String(parts[1]) : ""
+        let (command, arguments) = commandParts(line)
+        var rest = arguments
         let selected = reply
         let standalone = hasParkedDraft && ["/roll", "/flip"].contains(command)
         var target = standalone ? nil : selected
@@ -473,10 +552,10 @@ final class Session {
         default:
             if ["/r", "/reply", "/react"].contains(command) {
                 if rest.hasPrefix("~") {
-                    let args = rest.dropFirst().split(maxSplits: 1, whereSeparator: \.isWhitespace)
-                    guard let name = args.first else { error = "Enter a handle."; return }
-                    target = visibleMessages.last { $0.handle == name.lowercased() }
-                    rest = args.count > 1 ? String(args[1]) : ""
+                    let (name, text) = commandParts(String(rest.dropFirst()))
+                    guard !name.isEmpty else { error = "Enter a handle."; return }
+                    target = visibleMessages.last { $0.handle == name }
+                    rest = text
                 } else if target == nil {
                     target = displayedMessages.last { command == "/react" || $0.handle != handle?.lowercased() }
                 }
@@ -501,9 +580,12 @@ final class Session {
                 if let target { payload["reply_to_id"] = target.id }
                 try await client.chat(body: payload)
                 guard id == accountID else { return }
-                if draft.hasPrefix(original) { draft.removeFirst(original.count) }
-                if !standalone && reply?.id == selected?.id { reply = nil }
-                if !standalone && query == originalQuery { query = "" }
+                if quickReply == nil {
+                    if draft.hasPrefix(original) { draft.removeFirst(original.count) }
+                    if !standalone && query == originalQuery { query = "" }
+                }
+                if !standalone && reply?.id == selected?.id && (quickReply == nil || draft.isEmpty) { reply = nil }
+                onSent()
                 await refresh()
             } catch { if id == accountID { failed(error) } }
             return
@@ -533,8 +615,8 @@ final class Session {
         do {
             messages = try JSONDecoder().decode([Message].self, from: Data(sample.utf8))
             tags = ["guest": [Tag(tag: "7CLI", colour: "#63de83")],
-                    "cobalt": [Tag(tag: "RADZ", colour: "#ff7f98")],
-                    "canal": [Tag(tag: "SALOON", colour: "#ffc86a")]]
+                    "cobalt": [Tag(tag: "RADZ", colour: "#ff7f98", party: [2, 2], doing: "Wave 20", since: Date.now.addingTimeInterval(-720).timeIntervalSince1970 * 1000)],
+                    "canal": [Tag(tag: "SALOON", colour: "#ffc86a", party: [3, 6], doing: "At the table")]]
             demo = true
             error = nil
             handle = "guest"

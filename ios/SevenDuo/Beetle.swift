@@ -126,6 +126,14 @@ struct BeetleIssue: LocalizedError {
 }
 
 struct BeetlePanel {
+    private(set) var updatedAt: Date?
+    func ticker(now: Date) -> String {
+        guard status != nil else { return "/cd" }
+        let waiting = deadlines.filter { $0.value > now }
+        guard let next = waiting.min(by: { $0.value < $1.value }) else { return "/cd · all ready" }
+        let ready = BeetleAction.allCases.count - waiting.count
+        return "\(next.key.command) \(BeetleStatus.remaining(until: next.value, now: now)) · \(ready) ready"
+    }
     var status: BeetleStatus?
     var deadlines: [BeetleAction: Date] = [:]
     var busy = false
@@ -134,6 +142,7 @@ struct BeetlePanel {
     var shelf: URL?
 
     mutating func update(_ value: BeetleStatus) {
+        updatedAt = .now
         status = value
         deadlines.removeAll()
         for action in BeetleAction.allCases {

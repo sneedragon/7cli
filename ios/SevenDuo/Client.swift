@@ -50,7 +50,15 @@ final class Client {
     private var bearer: (token: String, expiry: Date)?
     private var sessionID = UUID()
     private var renewing: Task<String, Error>?
-    private(set) var account: Account?
+    private(set) var account: Account? {
+        didSet {
+            #if os(iOS)
+            if let id = oldValue?.layerStoreID, id != account?.layerStoreID {
+                LayerPane.forget(id)
+            }
+            #endif
+        }
+    }
     private let persist: (Account?) throws -> Void
 
     init(config: URLSessionConfiguration = .ephemeral, persist: @escaping (Account?) throws -> Void = SecureAccount.save) {
@@ -62,6 +70,14 @@ final class Client {
     }
 
     func restore() throws { account = try SecureAccount.read() }
+
+    func prepareLayer() throws {
+        guard var current = account else { throw ChatError.expired }
+        guard current.layerStoreID == nil else { return }
+        current.layerStoreID = UUID()
+        try persist(current)
+        account = current
+    }
 
     func setAccount(_ value: Account?) throws {
         try persist(value)
@@ -114,7 +130,8 @@ final class Client {
                 let grant = try JSONDecoder().decode(Grant.self, from: data)
                 guard !grant.token.isEmpty else { throw ChatError.malformed }
                 if let rotated = grant.cliToken, rotated != current.cliToken, !rotated.isEmpty {
-                    let replacement = Account(cliToken: rotated, handle: current.handle)
+                    // Layer may have opened while the token request was in flight.
+                    let replacement = Account(cliToken: rotated, handle: current.handle, layerStoreID: account?.layerStoreID)
                     try persist(replacement)
                     account = replacement
                 }

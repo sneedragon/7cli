@@ -65,12 +65,23 @@ private final class Mock: URLProtocol, @unchecked Sendable {
 
 @main struct Contracts {
     @MainActor static func main() async throws {
-        let payload = #"{"where":{"alice":[{"tag":"RADZ","url":"https://game.test/","join":"?room=4NHVM","party":[1,2]},{"tag":"777"}]}}"#
+        let payload = #"{"where":{"alice":[{"tag":"RADZ","url":"https://game.test/","join":"?room=4NHVM","party":[1,2],"doing":"  Wave\n  19 ","since":1700000000000},{"tag":"777"},{"tag":"broken","url":"https://game.test/","join":"/","party":["one",2],"doing":false,"since":"NaN"}]}}"#
         let games = try JSONDecoder().decode(Locations.self, from: Data(payload.utf8)).where["alice"]!
         var invite = games[0]
+        let began = Date(timeIntervalSince1970: 1700000000)
+        precondition(invite.doing == "Wave 19" && invite.details(at: began) == "1/2 · 1 open")
+        precondition(invite.details(at: began.addingTimeInterval(3599)) == "1/2 · 1 open · 59m")
+        precondition(invite.details(at: began.addingTimeInterval(3600)) == "1/2 · 1 open · 1h")
+        precondition(invite.details(at: began.addingTimeInterval(-60)) == "1/2 · 1 open")
+        precondition(games[1].details(at: began).isEmpty && games[2].details(at: began).isEmpty)
+        precondition(games[2].joinURL == nil && games[2].doing == nil)
         precondition(invite.joinURL?.absoluteString == "https://game.test/?room=4NHVM" && games[1].joinURL == nil)
         invite.party = [2, 2]
-        precondition(invite.joinURL == nil)
+        precondition(invite.joinURL == nil && invite.details(at: began) == "2/2 · full")
+        for invalid in [[-1, 2], [0, 0], [2], [3, 2]] {
+            invite.party = invalid
+            precondition(invite.joinURL == nil)
+        }
         invite.party = nil
         invite.join = "https://game.test/play"
         precondition(invite.joinURL?.path == "/play")
@@ -105,21 +116,25 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(splitFlex.game == flex.first && splitFlex.chat == flex.second)
         precondition(splitFlex.divider.isEmpty && splitBook.divider.isEmpty && folded.divider.isEmpty)
         let wide = LayerLayout(landscape, division: nil)
-        let dragged = wide.adjustedShare(at: CGPoint(x: 665, y: 0))
+        let slide = CGSize(width: 665 - wide.divider.midX, height: 85)
+        let dragged = wide.adjustedShare(by: slide)
         let resized = LayerLayout(landscape, division: nil, sideShare: dragged)
         precondition(resized.divider.midX == 665 && resized.chat.width == 282)
-        precondition(LayerLayout(landscape, division: nil, drag: CGPoint(x: 665, y: 0)).divider == resized.divider)
+        let preview = LayerLayout(landscape, division: nil, drag: slide)
+        precondition(preview.divider == resized.divider && preview.adjustedShare(by: slide) == dragged)
+        let nudge = LayerLayout(landscape, division: nil, sideShare: dragged, drag: CGSize(width: -3, height: 4))
+        precondition(nudge.divider.midX == 662)
         precondition(wide.steppedShare(0.05) > wide.share && wide.steppedShare(-0.05) < wide.share)
         let manualFlex = LayerLayout(screen, division: nil, flex: true, sideShare: dragged, flexShare: 0.5)
         precondition(manualFlex.stacked && manualFlex.divider.midY == 445 && manualFlex.game.width == screen.width)
         precondition(manualFlex.game.maxY == manualFlex.divider.minY && manualFlex.divider.maxY == manualFlex.chat.minY)
-        let moved = manualFlex.adjustedShare(at: CGPoint(x: 0, y: 555))
+        let moved = manualFlex.adjustedShare(by: CGSize(width: -15, height: 110))
         precondition(LayerLayout(screen, division: nil, flex: true, flexShare: moved).game.height == 551)
         for x: CGFloat in [-1000, 0, 500, 1400] {
-            let pt = CGPoint(x: x, y: x)
-            let side = LayerLayout(landscape, division: nil, sideShare: wide.adjustedShare(at: pt))
-            precondition(side.game.width >= 304 && side.chat.width >= 248 && side.chat.maxX == landscape.width)
-            let stack = LayerLayout(screen, division: nil, flex: true, flexShare: manualFlex.adjustedShare(at: pt))
+            let delta = CGSize(width: x, height: x)
+            let side = LayerLayout(landscape, division: nil, sideShare: wide.adjustedShare(by: delta))
+            precondition(side.game.width >= 304 && side.chat.width >= 235 && side.chat.maxX == landscape.width)
+            let stack = LayerLayout(screen, division: nil, flex: true, flexShare: manualFlex.adjustedShare(by: delta))
             precondition(stack.game.height >= 160 && stack.chat.height >= 180 && stack.chat.maxY == screen.height)
         }
         let limited = LayerLayout(.init(width: 951, height: 274), division: nil, flex: true)
@@ -128,6 +143,56 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(!blockedFold.stacked && blockedFold.game.maxY == 425 && blockedFold.chat.maxY == 425 && !blockedFold.chat.isEmpty)
         let hinge = LayerLayout(landscape, division: CGRect(x: 420, y: 0, width: 18, height: 635), flex: true, sideShare: 0.75)
         precondition(hinge.game == splitBook.game && hinge.chat == splitBook.chat)
+        let gameFirst = LayerLayout(landscape, division: nil, sideShare: 0.75)
+        precondition(abs(gameFirst.share - 0.75) < 0.001 && gameFirst.chat.width >= 235)
+        let right = LayerLayout(landscape, division: nil, sideShare: 0.75, swapped: true)
+        precondition(right.chat.minX == 0 && right.game.maxX == landscape.width && right.share == gameFirst.share)
+        precondition(right.adjustedShare(by: .init(width: 44, height: 0)) < right.share)
+        let bottomGame = LayerLayout(screen, division: nil, flex: true, swapped: true)
+        precondition(bottomGame.chat.minY == 0 && bottomGame.divider.maxY == bottomGame.game.minY)
+        precondition(bottomGame.adjustedShare(by: .init(width: 0, height: 44)) < bottomGame.share)
+        let bend = CGRect(x: 0, y: 425, width: 626, height: 40)
+        let bottomHinge = LayerLayout(screen, division: bend, swapped: true)
+        precondition(bottomHinge.game == splitFlex.chat && bottomHinge.chat == splitFlex.game)
+        precondition(splitFlex.chatFrame(in: screen, overlay: false, keyboardTop: 490).maxY <= bend.minY)
+        for swapped in [false, true] {
+            let flex = LayerLayout(screen, division: bend, swapped: swapped)
+            let spine = CGRect(x: 305, y: 0, width: 22, height: landscape.height)
+            let book = LayerLayout(landscape, division: spine, swapped: swapped)
+            for step in 0...100 {
+                let point = CGPoint(x: CGFloat(step) / 100, y: CGFloat(step) / 100)
+                let position = LayerProfile.bubbleCenter(point, in: screen, division: bend)
+                precondition(position.y + 23 <= bend.minY || position.y - 23 >= bend.maxY)
+                let horizontal = LayerProfile.bubbleCenter(point, in: landscape, division: spine)
+                precondition(horizontal.x + 39 <= spine.minX || horizontal.x - 39 >= spine.maxX)
+            }
+            for overlay in [false, true] {
+                for y in stride(from: 220, through: Int(screen.height), by: 5) {
+                    let top = CGFloat(y)
+                    let panel = flex.chatFrame(in: screen, overlay: overlay, keyboardTop: top)
+                    precondition(panel.minY >= 0 && panel.maxY <= top && panel.height >= 180)
+                    precondition(panel.maxY <= bend.minY || panel.minY >= bend.maxY, "Chat crosses the Flex hinge")
+                    let column = book.chatFrame(in: landscape, overlay: overlay, keyboardTop: top)
+                    precondition(column.maxY <= min(top, landscape.height))
+                    precondition(swapped ? column.maxX <= spine.minX : column.minX >= spine.maxX)
+                }
+            }
+        }
+        let shortArea = CGSize(width: screen.width, height: 490)
+        let bottomButton = LayerProfile.bubbleCenter(CGPoint(x: 1, y: 1), in: shortArea, division: bend)
+        precondition(bottomButton.y + 23 <= bend.minY)
+        let raised = gameFirst.chatFrame(in: landscape, overlay: false, keyboardTop: 274)
+        precondition(raised.width == gameFirst.chat.width && raised.maxY == 274 && gameFirst.game.height == 635)
+        precondition(right.chatFrame(in: landscape, overlay: true, keyboardTop: nil).minX == 0)
+        let cover = CGSize(width: 466, height: 678)
+        let lifted = folded.chatFrame(in: cover, overlay: true, keyboardTop: 300)
+        precondition(lifted.maxY == 300 && lifted.maxX == cover.width && lifted.width < cover.width)
+        precondition(LayerProfile.key(cover, division: nil, flex: true) == "cover")
+        precondition(LayerProfile.key(screen, division: bend, flex: false) == "hingeFlex")
+        precondition(LayerProfile.key(landscape, division: nil, flex: true) == "flex")
+        var bubble = LayerProfile(display: .bubble)
+        bubble.moveBubble(by: CGSize(width: -1200, height: 2000), in: landscape)
+        precondition(LayerProfile.bubbleCenter(bubble.bubble, in: cover) == CGPoint(x: 47, y: 646))
         let flat = Panels(landscape, division: nil, preference: .auto)
         precondition(flat.mode == .terminal && flat.first.size == landscape && flat.second.isEmpty)
         let status = StatusEdge.edge(in: landscape, regions: [
@@ -139,8 +204,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let left = CGRect(x: 0, y: 0, width: 84, height: 174)
         precondition(StatusEdge.edge(in: screen, regions: [left])?.leading == true)
         precondition(StatusEdge.edge(in: .init(width: 466, height: 282), regions: [left]) == nil)
-        let cover = Panels(.init(width: 390, height: 635), division: nil, preference: .book)
-        precondition(cover.mode == .terminal && cover.second.isEmpty)
+        let coverPanels = Panels(.init(width: 390, height: 635), division: nil, preference: .book)
+        precondition(coverPanels.mode == .terminal && coverPanels.second.isEmpty)
         let short = Panels(.init(width: 390, height: 320), division: nil, preference: .flex)
         precondition(short.mode == .terminal && short.second.isEmpty)
         let manual = Panels(landscape, division: nil, preference: .book)
@@ -209,16 +274,75 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         }
         for address in ["http://www.remilia.net/", "https://www.remilia.net.example.org/", "https://remilia.net:8888/", "https://user@remilia.net/"] {
             precondition(!Arcade.allowsLayerNavigation(URL(string: address)!))
+            precondition(!LayerKey.allowsInput(URL(string: address)!))
         }
+        precondition(LayerKey.allowsInput(Arcade.layer.url!))
+        for address in ["https://www.remilia.net/oidc/", "https://remilia.net/", "https://remilia.sevensevenseven.net:8443/"] {
+            precondition(!LayerKey.allowsInput(URL(string: address)!))
+        }
+        precondition(LayerKey.directions(at: .init(width: 15, height: -14)).isEmpty)
+        for x in [-44, 0, 44] {
+            for y in [-44, 0, 44] {
+                let keys = LayerKey.directions(at: .init(width: x, height: y))
+                precondition(keys.contains(.left) == (x < 0) && keys.contains(.right) == (x > 0))
+                precondition(keys.contains(.up) == (y < 0) && keys.contains(.down) == (y > 0))
+            }
+        }
+        precondition(LayerKey.directions(at: .init(width: 12, height: -45)) == [.up])
         let q = Mock.responses
+        let legacy = try JSONDecoder().decode(Account.self, from: Data(#"{"cliToken":"old","handle":"tester"}"#.utf8))
+        precondition(legacy.layerStoreID == nil)
+        let locked = Client { if $0?.layerStoreID != nil { throw ChatError.storage } }
+        try locked.setAccount(legacy)
+        do {
+            try locked.prepareLayer()
+            preconditionFailure("Opened Layer without saving the profile")
+        } catch ChatError.storage { precondition(locked.account == legacy) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Mock.self]
         var saved: Account?
         let client = Client(config: config) { saved = $0 }
-        let s = Session(client: client, restore: false)
+        let suite = UUID().uuidString
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.register(defaults: ["presence.tester": true])
+        let s = Session(client: client, restore: false, preferences: preferences)
+        s.layerProfiles["cover"] = bubble
+        s.layerProfiles["open", default: LayerProfile()].swapped = true
+        let profiles = Session(restore: false, preferences: preferences).layerProfiles
+        precondition(profiles["cover"]?.display == .bubble && profiles["cover"]?.bubble == bubble.bubble)
+        precondition(profiles["open"]?.swapped == true && profiles["open"]?.display == .split)
         s.preview()
+        precondition(!s.sharing)
         s.openGame(.layer)
         precondition(s.demo && !s.layerOpen && s.messages.count == 15)
+        await s.refreshTags()
+        precondition(s.roster(at: .now) == ["canal", "cobalt", "guest", "iris", "ribbon"])
+        precondition(s.activity("canal").first?.details(at: .now) == "3/6 · 3 open")
+        precondition(s.activity("cobalt").first?.joinURL == nil)
+        precondition(Message.isReplySwipe(CGSize(width: 60, height: -8)))
+        for delta in [CGSize(width: -60, height: 0), CGSize(width: 15, height: 1), CGSize(width: 60, height: 50)] {
+            precondition(!Message.isReplySwipe(delta))
+        }
+        let mentions = try JSONDecoder().decode([Message].self, from: Data("""
+        [{"id":16,"author":{"handle":"guest"},"text":"~guest"},
+         {"id":17,"text":"a@guest a@guest.io ~guest2 @guest-1 ~guest.alt ~guest_name"},
+         {"id":18,"text":"hey ~Guest!"},
+         {"id":19,"text":"hi @GUEST."}]
+        """.utf8))
+        precondition(s.nextMention(in: mentions[...]) == "18")
+        precondition(s.nextMention(in: mentions.suffix(1)) == "19")
+        precondition(s.nextMention(in: s.displayedMessages[...]) == "8")
+        precondition(s.layerMessages(after: nil).isEmpty)
+        precondition(s.layerMessages(after: "6").map(\.id) == ["8","10","11","12","13","14","15"])
+        precondition(s.layerMessages(after: "6").filter { s.isMention($0) }.map(\.id) == ["8"])
+        s.query = "chips"
+        precondition(s.nextMention(in: s.displayedMessages[...]) == nil)
+        s.query = ""
+        s.setMuted("iris", true)
+        precondition(s.nextMention(in: s.displayedMessages[...]) == nil)
+        precondition(!s.layerMessages(after: "6").contains { s.isMention($0) })
+        s.setMuted("iris", false)
         let tips = CommandTip.matching("  ").flatMap(\.tips)
         precondition(Set(tips.map(\.id)).count == tips.count)
         precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/draw", "/daily", "/glow", "/cd", "/inventory", "/who", "/find", "/muted", "/theme"])
@@ -253,6 +377,12 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(dieInput == "/roll 6")
         let die = try outgoingText(dieInput)
         precondition((1...6).contains { die == "rolls \($0) (1-6)" })
+        let spacedDie = try outgoingText("/roll   6")
+        precondition(spacedDie.hasSuffix("(1-6)"), "Extra spaces changed the die size")
+        s.draft = "/help dice"
+        s.insertCommand("//")
+        let escaped = try outgoingText(s.draft)
+        precondition(escaped == "/help dice", "Escaping a command lost the command name")
         let shrug = try outgoingText("/shrug gg")
         precondition(shrug == "gg ¯\\_(ツ)_/¯")
         s.draft = "/theme"
@@ -299,6 +429,9 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.draft = "/unmute ribbon"
         await s.submit()
         precondition(s.visibleMessages.count == 15)
+        s.draft = "/r   ~canal"
+        await s.submit()
+        precondition(s.reply?.id == "13" && s.draft.isEmpty, "Extra spaces changed the reply target")
         s.draft = "/r keep this draft"
         s.insertCommand("/roll")
         precondition(s.draft == "/roll ", "Shortcut swallowed the draft")
@@ -343,18 +476,21 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let ready = #"{"data":{"level":7,"xp":151,"beetle_count":9,"inventory":{"red_beetle":1},"cooldowns":{}}}"#
         let caught = #"{"inventory":{"red_beetle":3},"cooldowns":{"catchBeetle":60000}}"#
         let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
-        let target = #"{"messages":[{"id":10,"text":"hi","reactions":[{"emoji":"🔥","count":1,"is_reacted":false}]}]}"#
+        let target = #"{"messages":[{"id":10,"author":{"handle":"Test"},"text":"hi","reactions":[{"emoji":"🔥","count":1,"is_reacted":false}]}]}"#
         let reacted = #"{"messages":[{"id":10,"text":"edited","reactions":[{"emoji":"🔥","count":2,"is_reacted":true}]}]}"#
         q.add([
             .init("/cli/start", nil, #"{"code":"ABC&DEF","secret":"mock","expiresIn":300}"#, body: [:]),
             .init("/cli/poll", nil, "{}", 503, body: ["code":"ABC&DEF","secret":"mock"]),
             .init("/cli/poll", nil, #"{"status":"ok","handle":"tester","cliToken":"local"}"#,
                   body: ["code":"ABC&DEF","secret":"mock"]),
-            .init("/cli/token", "local", #"{"token":"one","cliToken":"rotated"}"#, body: ["silent":true]),
+            .init("/cli/token", "local", #"{"token":"one","cliToken":"rotated"}"#, hold: true, body: ["silent":true]),
             .init(page, "one", "{}", 401),
             .init("/cli/token", "rotated", #"{"token":"two"}"#, body: ["silent":true]),
             .init(page, "two", sample),
             .init(page+"&before=9", "two", #"{"messages":[{"id":8},{"id":"9"}],"has_more":false}"#),
+            .init(game, "two", caught),
+            .init(messages, "two", "{}", body: ["text":"omw", "reply_to_id":"10"]),
+            .init(page, "two", sample),
             .init(game, "two", ready),
             .init(game, "two", ready),
             .init(game + "/actions/catch", "two", #"{"data":{"success":true}}"#, hold: true, body: [:]),
@@ -388,8 +524,26 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let login = s.login!
         precondition(login.browserURL.absoluteString == "https://sevensevenseven.net/cli/auth?code=ABC%26DEF")
         await s.poll(login)
-        await s.refresh()
+        precondition(s.sharing)
+        let refreshing = Task { await s.refresh() }
+        for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(q.held)
+        s.openGame(.layer)
+        guard let store = saved?.layerStoreID else { preconditionFailure("Missing Layer profile") }
+        precondition(s.layerOpen)
+        s.layerOpen = false
+        let restored = try JSONDecoder().decode(Account.self, from: JSONEncoder().encode(saved!))
+        let relaunched = Client(config: config) { _ in }
+        try relaunched.setAccount(restored)
+        try relaunched.prepareLayer()
+        precondition(relaunched.account?.layerStoreID == store)
+        s.draft = "/presence off"
+        await s.submit()
+        precondition(!s.sharing && !preferences.bool(forKey: "presence.tester"))
+        q.release()
+        await refreshing.value
         precondition(saved?.cliToken == "rotated" && s.cursor == "9")
+        precondition(saved?.layerStoreID == store, "Token refresh must keep the game login")
         precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
         await s.refresh(older: true)
         precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
@@ -404,6 +558,17 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.arcade = .games
         s.openGame(.layer)
         precondition(s.arcade == nil && s.layerOpen)
+        precondition(saved?.layerStoreID == store)
+        await s.refreshLayerCooldowns()
+        precondition(!s.showBeetle && s.game.ticker(now: .now).contains("/claim"))
+        precondition(s.game.ticker(now: Date.now.addingTimeInterval(90)) == "/cd · all ready")
+        s.reply = s.messages.last
+        s.draft = "still typing"
+        var sent = 0
+        await s.submit(quickReply: " /logout") { sent += 1 }
+        precondition(sent == 0 && !s.confirmLogout && s.draft == "still typing")
+        await s.submit(quickReply: "omw") { sent += 1 }
+        precondition(sent == 1 && s.draft == "still typing" && s.reply?.id == "10")
         s.layerOpen = false
         s.draft = "back in a minute"
         s.reply = s.messages.last
@@ -480,7 +645,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
         precondition(q.held)
         s.reply = s.messages.first
-        s.draft = "/r ~test hi!"
+        s.draft = "/r   ~test hi!"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil && s.reply == nil)
         q.release()
@@ -488,7 +653,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let original = s.messages.last!
         precondition(original.reactions.first?.count == 1, "Missed the post-send refresh")
         s.reply = original
-        s.draft = "/react 5"
+        s.draft = "/react   ~test   5"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil)
         precondition(s.reply?.text == "edited" && s.reacted("🔥", to: original), "Stale selected reply")
@@ -512,11 +677,15 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         await s.submit()
         precondition(s.error != nil && !s.draft.isEmpty)
         s.draft = "keep this"
-        await s.submit()
+        await s.submit { sent += 1 }
+        precondition(sent == 1)
         precondition(s.error != nil && s.draft == "keep this")
         await s.refresh()
         precondition(s.messages.map(\.id) == ["8","9","10","11","12","13","14"] && s.cursor == nil)
+        s.draft = "/presence on"
+        await s.submit()
         await s.logout()
+        precondition(!s.sharing && preferences.bool(forKey: "presence.tester"))
         q.check()
         precondition(s.game.status == nil && !s.showBeetle)
         precondition(saved == nil && s.handle == nil && s.messages.isEmpty && s.draft.isEmpty)
@@ -540,24 +709,70 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.reply = s.messages.last
         s.draft = "unsent"
         s.openGame(.layer)
+        guard let secondStore = saved?.layerStoreID else { preconditionFailure("Missing new Layer profile") }
+        precondition(secondStore != store, "Logout must isolate the next login")
         await s.submit()
         precondition(!s.layerOpen && s.handle == nil && s.draft.isEmpty && saved == nil)
         s.login = login
         await s.poll(login)
         precondition(s.handle == "tester" && s.draft == "unsent" && s.reply?.id == "502")
+        s.openGame(.layer)
+        precondition(s.layerOpen && saved?.layerStoreID != secondStore)
+        s.layerOpen = false
+        precondition(s.sharing)
+        s.sharing = false
         q.check()
         q.add([
             .init("/cli/token", "again", #"{"token":"four"}"#, body: ["silent":true]),
-            .init(page, "four", #"{"messages":[{"id":502,"author":{"handle":"test"}}]}"#),
-            .init("/api/where", nil, #"{"where":{}}"#, hold: true, body: ["handles":["test"]]),
-            .init(page, "four", #"{"messages":[{"id":503},{"id":502}]}"#)
+            .init(page, "four", #"{"messages":[{"id":502,"author":{"handle":"test"}}],"has_more":true,"next_cursor":502}"#),
+            .init("/api/where", nil, #"{"where":{"test":[{"tag":"777"}]}}"#, hold: true, body: ["handles":["test"]]),
+            .init(page, "four", #"{"messages":[{"id":503,"author":{"handle":"zoe"}},{"id":502,"author":{"handle":"test"}}]}"#)
         ])
         let live = Task { await s.follow() }
         for _ in 0..<120 where s.messages.last?.id != "503" { try await Task.sleep(for: .milliseconds(50)) }
         precondition(q.held && s.messages.last?.id == "503", "Tags blocked chat")
+        await s.refreshTags()
         q.release()
+        for _ in 0..<100 where s.activity("test").isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(s.activity("test").first?.tag == "777")
         live.cancel()
         await live.value
+        q.check()
+        q.add([
+            .init("/api/where", nil, #"{"where":{"test":[{"tag":"777"}],"zoe":[{"tag":"RADZ","url":"https://game.test/","join":"?room=A","party":[1,2]}]}}"#, body: ["handles":["test","zoe"]]),
+            .init("/api/where", nil, "{}", 500, body: ["handles":["test","zoe"]])
+        ])
+        await s.refreshTags()
+        precondition(s.roster(at: .now) == ["zoe", "test"])
+        precondition(s.activity("zoe", at: Date.now.addingTimeInterval(151)).isEmpty)
+        await s.refreshTags()
+        precondition(s.activity("zoe").isEmpty && s.activity("test").isEmpty)
+        q.check()
+        q.add([
+            .init(page, "four", #"{"messages":[{"id":503}],"has_more":false}"#),
+            .init(page, "four", #"{"messages":[],"has_more":false}"#),
+            .init(page, "four", "{}", 401),
+            .init("/cli/token", "again", "{}", 401, hold: true, body: ["silent":true]),
+            .init("/cli/poll", nil, #"{"status":"ok","handle":"tester","cliToken":"back"}"#,
+                  body: ["code":"ABC&DEF","secret":"mock"])
+        ])
+        precondition(s.cursor == "502")
+        await s.refresh()
+        precondition(s.messages.map(\.id) == ["503"] && s.cursor == nil)
+        await s.refresh()
+        precondition(s.messages.isEmpty)
+        s.confirmLogout = true
+        let background = Task { await s.refresh() }
+        for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(q.held)
+        background.cancel()
+        q.release()
+        await background.value
+        precondition(saved == nil && s.handle == nil && s.draft.isEmpty && !s.confirmLogout)
+        s.login = login
+        await s.poll(login)
+        precondition(s.handle == "tester" && s.draft == "unsent")
+        precondition(!s.sharing)
         q.check()
         print("PASS · Divider, Flex, keyboard, Layer split, Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }

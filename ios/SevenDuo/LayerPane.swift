@@ -1,15 +1,62 @@
 import SwiftUI
 import WebKit
 
+@MainActor @Observable final class LayerInput {
+    @ObservationIgnored weak var view: WKWebView?
+    private(set) var held = Set<LayerKey>()
+
+    func press(_ key: LayerKey, _ down: Bool) {
+        guard held.contains(key) != down else { return }
+        if down { held.insert(key) } else { held.remove(key) }
+        guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
+        // Check the document again in case navigation raced the native origin check.
+        view.callAsyncJavaScript("""
+            if (location.origin !== originURL || !document.querySelector('#game canvas')) return;
+            const field = document.activeElement;
+            if (down && (document.hidden || field?.isContentEditable ||
+                         field?.matches('input, textarea, select'))) return;
+            const number = {ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40, e:69, b:66, m:77}[key];
+            if (!number) return;
+            const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
+            const event = new KeyboardEvent(down ? 'keydown' : 'keyup',
+                {key, code, bubbles:true, cancelable:true, keyCode:number, which:number});
+            // Phaser also reads the legacy numeric codes, which WebKit can initialize to zero.
+            if (!event.keyCode) Object.defineProperty(event, 'keyCode', {value:number});
+            if (!event.which) Object.defineProperty(event, 'which', {value:number});
+            document.dispatchEvent(event);
+            """, arguments: ["key": key.rawValue, "down": down, "originURL": "https://remilia.sevensevenseven.net"],
+            in: nil, in: .page, completionHandler: nil)
+    }
+
+    func tap(_ key: LayerKey) {
+        press(key, true)
+        press(key, false)
+    }
+
+    func release() {
+        for key in held { press(key, false) }
+    }
+}
+
 struct LayerPane: View {
     @Environment(\.ink) private var ink
-    let data: WKWebsiteDataStore
-    let canExpand: Bool
-    @Binding var expanded: Bool
-    let close: () -> Void
+    let storeID: UUID
+    let input: LayerInput
     @State private var loading = true
     @State private var failed = false
     @State private var loginHost: String?
+
+    static func forget(_ id: UUID) {
+        Task {
+            // Clear credentials even when a closing web view still owns the store.
+            do {
+                let store = WKWebsiteDataStore(forIdentifier: id)
+                await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            }
+            await Task.yield()
+            try? await WKWebsiteDataStore.remove(forIdentifier: id)
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -19,7 +66,7 @@ struct LayerPane: View {
                     Button("Retry") { loginHost = nil; loading = true; failed = false }.frame(minHeight: 44)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                LayerWeb(data: data, loading: $loading, failed: $failed, loginHost: $loginHost)
+                LayerWeb(storeID: storeID, input: input, loading: $loading, failed: $failed, loginHost: $loginHost)
                     .overlay {
                         if loading {
                             ProgressView("Layer 777").font(.footnote.monospaced())
@@ -34,23 +81,14 @@ struct LayerPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .allowsHitTesting(false)
             }
-            if expanded || !canExpand {
-                Button {
-                    if canExpand { expanded = false } else { close() }
-                } label: {
-                    Image(systemName: canExpand ? "rectangle.split.2x1" : "xmark")
-                        .foregroundStyle(ink.text).padding(7).background(ink.bar, in: Circle())
-                        .frame(width: 44, height: 44)
-                }.padding(.trailing, 44)
-                .accessibilityLabel(canExpand ? "Show chat beside Layer 777" : "Close Layer 777")
-            }
         }
         .background(ink.bg)
     }
 }
 
 private struct LayerWeb: UIViewRepresentable {
-    let data: WKWebsiteDataStore
+    let storeID: UUID
+    let input: LayerInput
     @Binding var loading: Bool
     @Binding var failed: Bool
     @Binding var loginHost: String?
@@ -59,9 +97,10 @@ private struct LayerWeb: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = data
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: storeID)
         config.allowsInlineMediaPlayback = true
         let view = WKWebView(frame: .zero, configuration: config)
+        input.view = view
         view.navigationDelegate = context.coordinator
         // The native pane already accounts for the keyboard and fold.
         view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -74,6 +113,11 @@ private struct LayerWeb: UIViewRepresentable {
 
     // Keep the same page when chat updates or the two panes resize.
     func updateUIView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        let input = coordinator.pane.input
+        if input.view === view { input.release(); input.view = nil }
+    }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         let pane: LayerWeb
@@ -89,6 +133,7 @@ private struct LayerWeb: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            pane.input.release()
             pane.loading = false
             let host = webView.url?.host
             pane.loginHost = host == Arcade.layer.url?.host ? nil : host

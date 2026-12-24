@@ -1,8 +1,8 @@
 import SwiftUI
-import WebKit
 
 struct ChatView: View {
     @Environment(\.ink) private var ink
+    @Environment(\.openURL) private var openURL
     @Bindable var session: Session
     let edge: StatusEdge?
     @AppStorage("layout") private var preference = Mode.auto
@@ -16,66 +16,141 @@ struct ChatView: View {
     @State private var terminalControlsHeight: CGFloat = 57
     @State private var focusedMessage: String?
     @FocusState private var typing: Bool
-    @State private var expanded = false
-    @State private var keyboardVisible = false
+    @Environment(\.scenePhase) private var phase
+    @State private var keyboardTop: CGFloat?
+    @State private var clean = false
+    @State private var confirmCloseLayer = false
+    @State private var editingReplies = false
+    @State private var mentions: [String] = []
+    @State private var hiddenSince: String?
+    @State private var alertCount = 0
+    @AppStorage("layer.alerts") private var alerts = true
+    @AppStorage("layer.replies") private var replies = "gm\nlol\nomw\njoin me"
+    @AppStorage("layer.ticker") private var ticker = true
+    @AppStorage("layer.pad") private var pad = false
+    @State private var layerInput = LayerInput()
     @State private var keypadHidden = false
     @AppStorage("layer.flex") private var layerFlex = false
     @AppStorage("layer.sideShare") private var sideShare: Double?
     @AppStorage("layer.flexShare") private var flexShare: Double?
-    @GestureState private var dragging: CGPoint?
-    @State private var layerData: WKWebsiteDataStore?
+    @GestureState private var dragging: CGSize = .zero
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = LayerLayout(proxy.size, division: proxy.activeFold, flex: layerFlex,
-                                     sideShare: sideShare, flexShare: flexShare, drag: dragging)
-            let bounds = CGRect(origin: .zero, size: proxy.size)
-            let split = session.layerOpen && !expanded && !layout.chat.isEmpty
-            let showChat = !session.layerOpen || split
-            let chat = split ? layout.chat : bounds
-            let game = expanded ? bounds : layout.game
-            ZStack(alignment: .topLeading) {
-                terminal
-                    .frame(width: chat.width, height: chat.height)
-                    .offset(x: chat.minX, y: chat.minY)
-                    .opacity(showChat ? 1 : 0)
-                    .allowsHitTesting(showChat)
-                    .accessibilityHidden(!showChat)
-                    .onChange(of: showChat) { _, visible in
-                        if !visible { typing = false; searching = false }
-                    }
-                if session.layerOpen, let layerData {
-                    LayerPane(data: layerData, canExpand: !layout.chat.isEmpty, expanded: $expanded) {
-                        session.layerOpen = false
-                    }
-                    .frame(width: game.width, height: game.height)
-                    .clipped()
-                    .overlay(alignment: .bottomTrailing) {
-                        if keyboardVisible && !showChat {
-                            HideKeyboardButton().background(ink.bar, in: Circle()).padding(6)
-                        }
-                    }
-                    .offset(x: game.minX, y: game.minY)
-                    if split && !layout.divider.isEmpty { divider(layout) }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .coordinateSpace(name: "layerSplit")
+            let key = LayerProfile.key(proxy.size, division: proxy.activeFold, flex: layerFlex)
+            let profile = Binding(get: { session.layerProfiles[key] ?? LayerProfile() },
+                                  set: { session.layerProfiles[key] = $0 })
+            stage(proxy, profile: profile, key: key)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+                let screen = note.object as? UIScreen
+                keyboardTop = frame.isEmpty || (screen?.bounds.intersection(frame).isEmpty == true) ? nil : frame.minY
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
+            keyboardTop = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            clean = false
+        }
+        .task(id: clean) {
+            guard clean else { return }
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { clean = false }
         }
         .onChange(of: session.layerOpen, initial: true) { _, open in
-            expanded = false
-            if open {
-                if layerData == nil { layerData = .nonPersistent() }
-                typing = false
-                searching = false
+            clean = false
+            confirmCloseLayer = false
+            mentions.removeAll()
+            hiddenSince = open ? session.messages.last?.id : nil
+            if open { typing = false; searching = false }
+        }
+        .task(id: phase == .active && session.layerOpen && ticker) {
+            if phase == .active && session.layerOpen && ticker { await session.refreshLayerCooldowns() }
+        }
+        .onChange(of: session.messages) { old, current in
+            guard session.layerOpen else { return }
+            mentions.removeAll { id in
+                guard let message = session.visibleMessage(id) else { return true }
+                return !session.isMention(message)
+            }
+            guard let last = old.last?.id else { hiddenSince = current.last?.id; return }
+            guard last != current.last?.id else { return }
+            let incoming = session.layerMessages(after: last).filter { session.isMention($0) }.map(\.id)
+            guard !incoming.isEmpty else { return }
+            mentions.append(contentsOf: incoming)
+            if alerts && phase == .active { alertCount += 1 }
+        }
+        .onChange(of: session.muted) { _, _ in mentions.removeAll { session.visibleMessage($0) == nil } }
+        .sensoryFeedback(.impact(weight: .light), trigger: alertCount)
+        .sheet(isPresented: $editingReplies) { ReplyEditor(saved: $replies) }
+        .confirmationDialog("Close Layer 777?", isPresented: $confirmCloseLayer, titleVisibility: .visible) {
+            Button("Close Layer 777", role: .destructive) { session.layerOpen = false }
+            Button("Keep playing", role: .cancel) {}
+        }
+    }
+
+    private func stage(_ proxy: GeometryProxy, profile: Binding<LayerProfile>, key: String) -> some View {
+        let size = proxy.size
+        let config = profile.wrappedValue
+        let layout = LayerLayout(size, division: proxy.activeFold, flex: layerFlex,
+                                 sideShare: sideShare, flexShare: flexShare, drag: dragging, swapped: config.swapped)
+        let bounds = CGRect(origin: .zero, size: size)
+        let overlay = config.display == .overlay
+        let split = config.display == .split && !layout.chat.isEmpty
+        let hidden = session.layerOpen && (clean || (!split && !overlay))
+        let chat = session.layerOpen && !hidden
+            ? layout.chatFrame(in: size, overlay: overlay, keyboardTop: keyboardTop) : bounds
+        let game = split && !clean ? layout.game : bounds
+        return ZStack(alignment: .topLeading) {
+            if session.layerOpen, let id = session.client.account?.layerStoreID {
+                LayerPane(storeID: id, input: layerInput)
+                    .id(id)
+                    .frame(width: game.width, height: game.height)
+                    .contentShape(Rectangle())
+                    .clipped()
+                    .offset(x: game.minX, y: game.minY)
+            }
+            terminal(profile, key: key, showPad: pad && !hidden && phase == .active && keyboardTop == nil)
+                .frame(width: chat.width, height: chat.height)
+                .background(ink.bg.opacity(session.layerOpen && overlay ? 0.78 : 1))
+                .contentShape(Rectangle())
+                .clipped()
+                .offset(x: chat.minX, y: chat.minY)
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
+                .onChange(of: hidden, initial: true) { _, hide in
+                    if hide {
+                        hiddenSince = session.messages.last?.id
+                        typing = false
+                        searching = false
+                    }
+                }
+            if session.layerOpen {
+                if clean {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { clean = false }
+                        .accessibilityLabel("Restore chat").accessibilityAddTraits(.isButton)
+                } else if hidden {
+                    let visible = CGSize(width: size.width, height: min(size.height, keyboardTop ?? size.height))
+                    let hide = LayerProfile.bubbleCenter(CGPoint(x: 1, y: 1), in: visible, division: proxy.activeFold)
+                    let area = keyboardTop == nil ? size : CGSize(width: size.width, height: max(64, hide.y - 24))
+                    LayerBubble(profile: profile, size: area, division: proxy.activeFold, unread: session.layerMessages(after: hiddenSince).count,
+                                mentions: mentions.count) {
+                        layerMenu(profile, key: key)
+                    }
+                    if keyboardTop != nil {
+                        HideKeyboardButton().background(ink.bar, in: Circle())
+                            .position(hide)
+                    }
+                } else if split && !layout.divider.isEmpty && keyboardTop == nil {
+                    divider(layout)
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(name: "layerSplit")
     }
 
     private func divider(_ layout: LayerLayout) -> some View {
@@ -83,8 +158,8 @@ struct ChatView: View {
         let stacked = layout.stacked
         let value = stacked ? $flexShare : $sideShare
         let drag = DragGesture(minimumDistance: 2, coordinateSpace: .named("layerSplit"))
-            .updating($dragging) { move, point, _ in point = move.location }
-            .onEnded { value.wrappedValue = layout.adjustedShare(at: $0.location) }
+            .updating($dragging) { move, delta, _ in delta = move.translation }
+            .onEnded { value.wrappedValue = layout.adjustedShare(by: $0.translation) }
         return ink.bar.frame(width: bar.width, height: bar.height)
             .overlay {
                 Capsule().fill(ink.accent)
@@ -103,7 +178,7 @@ struct ChatView: View {
             .position(x: bar.midX, y: bar.midY)
     }
 
-    private var terminal: some View {
+    private func terminal(_ profile: Binding<LayerProfile>, key: String, showPad: Bool) -> some View {
         GeometryReader { proxy in
             let panes = session.layerOpen
                 ? Panels(proxy.size, division: nil, preference: .terminal)
@@ -117,7 +192,7 @@ struct ChatView: View {
                         if openingSearch || searching || !session.query.isEmpty {
                             searchBar(count: matches.count)
                         } else {
-                            toolbar(panes.mode, width: panes.first.width)
+                            toolbar(panes.mode, width: panes.first.width, profile: profile, key: key)
                         }
                     }
                     .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
@@ -147,7 +222,12 @@ struct ChatView: View {
                             }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(ink.bar)
                         }
                     }
-                    if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
+                    if session.layerOpen {
+                        let playing = showPad && !typing && !searching && controls.height >= 330 && controls.width >= 216
+                        if controls.height >= (playing ? 464 : 268) && !typing && !searching { quickBar }
+                        if ticker && controls.height >= (playing ? 420 : 244) && !typing { cooldownLine }
+                        if playing { LayerPad(input: layerInput) }
+                    } else if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
                         shortcuts
                     }
                     let hasKeypad = panes.mode == .flex && controls.height > 292 && !typing && !searching
@@ -197,22 +277,25 @@ struct ChatView: View {
             VStack { TitleBar(label: "/who · recent speakers"); roster }
                 .padding(.top).background(ink.bg).presentationDetents([.medium, .large])
         }
-        .confirmationDialog("Sign out of 777 on this phone?", isPresented: $session.confirmLogout) {
+        .confirmationDialog("Sign out of 777 and clear the Layer login on this phone?", isPresented: $session.confirmLogout, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await session.logout() } }
         }
     }
 
-    private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
+    private func toolbar(_ mode: Mode, width: CGFloat, profile: Binding<LayerProfile>, key: String) -> some View {
         HStack(spacing: 8) {
             if session.layerOpen {
-                Text("/global").bold().foregroundStyle(ink.scheme == .light ? .white : ink.accent)
+                if let id = mentions.first {
+                    Button("[@\(mentions.count)]") { jumpToMention(id) }
+                        .accessibilityLabel("\(mentions.count) mentions. Jump to next.")
+                        .frame(minHeight: 44)
+                } else {
+                    Text("/global").bold().foregroundStyle(ink.scheme == .light ? .white : ink.accent)
+                }
                 Spacer(minLength: 0)
-                Button { expanded = true } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44)
-                }.accessibilityLabel("Expand Layer 777")
-                Button { session.layerOpen = false } label: {
+                Button { profile.wrappedValue.display = .bubble } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
-                }.accessibilityLabel("Close Layer 777")
+                }.accessibilityLabel("Hide chat").accessibilityHint("Keep playing and show the chat bubble")
             } else {
                 WindowName(title: width > 545 ? "7CLI  /  remilia.net" : "7CLI")
                 if width > 385 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
@@ -228,19 +311,14 @@ struct ChatView: View {
             }
             Menu {
                 if session.layerOpen {
+                    layerMenu(profile, key: key)
                     Button("Search chat", systemImage: "magnifyingglass") { openingSearch = true }
                 }
                 Button("Themes & chat style", systemImage: "paintpalette") { session.showTheme = true }
                 Button("Command guide", systemImage: "terminal") { session.showHelp = true }
                 Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
-                if session.layerOpen {
-                    Toggle("Flex split", isOn: $layerFlex)
-                    Button("Reset divider", systemImage: "arrow.counterclockwise") {
-                        sideShare = nil
-                        flexShare = nil
-                    }
-                } else {
+                if !session.layerOpen {
                     Picker("Layout", selection: $preference) {
                         ForEach(Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
                     }.pickerStyle(.menu)
@@ -259,6 +337,82 @@ struct ChatView: View {
         .font(.system(.subheadline, design: .monospaced))
         .foregroundStyle(ink.scheme == .light ? .white : ink.text)
         .padding(.leading, 14).padding(.trailing, 3).background { WindowBar() }
+    }
+
+    @ViewBuilder private func layerMenu(_ profile: Binding<LayerProfile>, key: String) -> some View {
+        Section("Layer 777") {
+            Toggle("Gamepad", systemImage: "gamecontroller", isOn: $pad)
+            if key == "open" || key == "flex" {
+                Button("Game first · 75%", systemImage: "gamecontroller") {
+                    layerFlex = false
+                    sideShare = 0.75
+                    session.layerProfiles["open", default: LayerProfile()].display = .split
+                }
+                Button(layerFlex ? "Side by side" : "Flex split", systemImage: "rectangle.split.1x2") {
+                    layerFlex.toggle()
+                    session.layerProfiles[layerFlex ? "flex" : "open", default: LayerProfile()].display = .split
+                }
+            }
+            if key != "cover" {
+                Button("Show split", systemImage: "rectangle.split.2x1") { profile.wrappedValue.display = .split }
+            }
+            Button("Chat overlay", systemImage: "rectangle.on.rectangle") { profile.wrappedValue.display = .overlay }
+            Button("Floating bubble", systemImage: "bubble.left") { profile.wrappedValue.display = .bubble }
+            Button("Swap sides", systemImage: "arrow.left.arrow.right") { profile.wrappedValue.swapped.toggle() }
+            Button("Screenshot mode", systemImage: "camera") {
+                typing = false
+                searching = false
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                clean = true
+            }
+        }
+        Menu("Play settings", systemImage: "slider.horizontal.3") {
+            Button("Edit quick replies", systemImage: "pencil") { editingReplies = true }
+            Toggle("Mention haptics", isOn: $alerts)
+            Toggle("Beetle cooldowns", isOn: $ticker)
+            Button("Reset layout", systemImage: "arrow.counterclockwise") {
+                profile.wrappedValue = LayerProfile()
+                if key == "open" { sideShare = nil }
+                if key == "flex" { flexShare = nil }
+            }
+        }
+        Button("Close Layer 777", systemImage: "xmark", role: .destructive) { confirmCloseLayer = true }
+    }
+
+    private func send(_ quick: String? = nil) {
+        Task {
+            await session.submit(quickReply: quick) {
+                if session.layerOpen && session.draft.isEmpty { typing = false }
+            }
+        }
+    }
+
+    private var quickBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(Array(replies.split(separator: "\n").enumerated()), id: \.offset) { _, reply in
+                    Button { send(String(reply)) } label: {
+                        Text(verbatim: "↵ " + String(reply)).lineLimit(1).padding(.horizontal, 9)
+                            .frame(minWidth: 44, minHeight: 44).background(ink.bar)
+                    }.disabled(session.working || session.hasParkedDraft)
+                    .accessibilityLabel("Send \(reply)")
+                }
+                Button { editingReplies = true } label: {
+                    Image(systemName: "pencil").frame(width: 44, height: 44)
+                }.accessibilityLabel("Edit quick replies")
+            }.padding(.horizontal, 6)
+        }.font(.footnote.monospaced()).foregroundStyle(ink.link)
+        .frame(height: 44).background(ink.bg)
+    }
+
+    private var cooldownLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            Button { Task { await session.beetle() } } label: {
+                Text(session.game.ticker(now: tick.date)).font(.caption.monospaced())
+                    .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(ink.dim)
+                    .frame(maxWidth: .infinity, minHeight: 24).background(ink.bg)
+            }.accessibilityHint("Open BeetleGame")
+        }
     }
 
     private func searchBar(count: Int) -> some View {
@@ -324,12 +478,27 @@ struct ChatView: View {
             .overlay(alignment: .bottomTrailing) {
                 if !bottom {
                     let count = Message.newCount(in: filtered, after: lastSeenID)
-                    Button(count > 0 ? "↓ \(count) new" : "↓ latest") { scroll.scrollTo("end", anchor: .bottom) }
-                        .font(.system(.caption, design: .monospaced)).padding(10).background(ink.bar).padding(6)
+                    HStack(spacing: 4) {
+                        if let id = session.nextMention(in: filtered.suffix(count)) {
+                            Button { jumpToMention(id) } label: {
+                                Text("@").bold().frame(width: 44, height: 44).background(ink.bar)
+                            }.accessibilityLabel("Jump to next mention or reply")
+                        }
+                        Button { scroll.scrollTo("end", anchor: .bottom) } label: {
+                            Text(count > 0 ? "↓ \(count) new" : "↓ latest")
+                                .padding(.horizontal, 10).frame(minHeight: 44).background(ink.bar)
+                        }
+                    }.font(.system(.footnote, design: .monospaced)).padding(6)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private func jumpToMention(_ id: String) {
+        mentions.removeAll { $0 == id }
+        if let lastSeenID, Message.ordered(lastSeenID, id) { self.lastSeenID = id }
+        focusedMessage = id
     }
 
     private func reveal(_ id: String) {
@@ -338,10 +507,10 @@ struct ChatView: View {
         focusedMessage = id
     }
 
-    private func speaker(_ handle: String) -> Text {
+    private func speaker(_ handle: String, badges: Bool = true) -> Text {
         let own = handle == session.handle
         var prefix = Text("")
-        for tag in session.tags[handle, default: []].prefix(2) {
+        for tag in session.activity(handle).prefix(badges ? 2 : 0) {
             if let name = tag.tag {
                 prefix = prefix + Text("[\(String(name.prefix(8)))] ").foregroundColor(ink.scheme == .light ? ink.link : Color(hex: tag.colour ?? "64df83"))
             }
@@ -351,8 +520,9 @@ struct ChatView: View {
 
     private func row(_ message: Message, wide: Bool, status: StatusEdge?) -> some View {
         let parent = message.reply.flatMap { session.visibleMessage($0) }
+        let compact = session.layerOpen && !wide
         return HStack(alignment: .top, spacing: 9) {
-            if timestamps && status == nil && (wide || message.date != nil) {
+            if timestamps && !compact && status == nil && (wide || message.date != nil) {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(ink.dim).padding(.top, 2)
             }
@@ -361,6 +531,14 @@ struct ChatView: View {
                     speaker(message.handle).bold() + Text(": ") + Text(verbatim: message.text)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { move in
+                    guard Message.isReplySwipe(move.translation) else { return }
+                    session.reply = message
+                    searching = false
+                    typing = true
+                })
                 if let id = message.reply {
                     Button(parent.map { "↩ ~\($0.handle)  \($0.text)" } ?? "↩ #\(id)") {
                         reveal(id)
@@ -399,17 +577,19 @@ struct ChatView: View {
                     }
             }
         }
-        .padding(.vertical, style.spacing(wide: wide))
-        .font(style.font)
-        .background(focusedMessage == message.id ? ink.accent.opacity(0.18) : session.reply?.id == message.id ? ink.bar : ink.bg)
+        .padding(.vertical, compact ? 4 : style.spacing(wide: wide))
+        .font(compact && style == .standard ? ChatStyle.compact.font : style.font)
+        .background(focusedMessage == message.id ? ink.accent.opacity(0.18) : session.reply?.id == message.id ? ink.bar : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture { session.reply = message }
         .contextMenu {
-            if status != nil { Text(timestamp(message)) }
+            if status != nil || (compact && timestamps) { Text(timestamp(message)) }
             if !session.query.isEmpty {
                 Button("Show in chat", systemImage: "text.alignleft") { reveal(message.id) }
             }
-            invites(message.handle)
+            ForEach(session.activity(message.handle), id: \.self) { game in
+                invite(game, for: message.handle, compact: false)
+            }
             Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
             if message.handle != session.handle?.lowercased() {
                 Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
@@ -449,14 +629,14 @@ struct ChatView: View {
             }
             HStack(spacing: 8) {
                 Button { session.showHelp = true } label: {
-                    Text("~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
+                    Text(session.layerOpen ? ">" : "~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
                         .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
                 TextField("message or /help", text: $session.draft, prompt: Text(session.layerOpen ? "message" : "message or /help").foregroundColor(ink.dim))
                     .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
-                    .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
-                if typing || (keyboardVisible && !searching) {
+                    .submitLabel(.send).onSubmit { typing = true; send() }
+                if typing || (keyboardTop != nil && !searching) {
                     HideKeyboardButton()
                 } else if hasKeypad {
                     Button { keypadHidden.toggle() } label: {
@@ -464,7 +644,7 @@ struct ChatView: View {
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel(keypadHidden ? "Show keypad" : "Hide keypad")
                 }
-                Button { Task { await session.submit() } } label: {
+                Button { send() } label: {
                     Image(systemName: session.working ? "ellipsis" : "return")
                         .font(.headline.bold()).foregroundStyle(ink.bg)
                         .frame(width: 44, height: 40).background(ink.accent)
@@ -528,20 +708,34 @@ struct ChatView: View {
         }
     }
 
-    private func invites(_ handle: String) -> some View {
-        ForEach(session.invites(handle), id: \.self) { game in
-            if let url = game.joinURL {
-                Link("Join \(game.tag ?? url.host ?? "game")", destination: url)
-                    .frame(minHeight: 44)
-                    .accessibilityHint("Opens \(url.host ?? "the game") for \(handle)")
+    @ViewBuilder private func invite(_ game: Tag, for handle: String, compact: Bool) -> some View {
+        if let url = game.joinURL {
+            let title = "Join \(game.tag ?? url.host ?? "game")"
+            Button {
+                guard session.activity(handle).contains(where: { $0.joinURL == url }) else {
+                    session.error = "Invite expired. Pull down in /who to refresh."
+                    return
+                }
+                openURL(url)
+            } label: {
+                Text(verbatim: compact ? "[join]" : title)
+                    .frame(minWidth: 44, minHeight: 44).foregroundStyle(ink.link)
             }
+            .accessibilityLabel("\(title) with \(handle)")
+            .accessibilityHint("Opens \(url.host ?? "the game")")
         }
     }
 
     private var roster: some View {
-        let speakers = Set(session.visibleMessages.map(\.handle)).sorted()
+        TimelineView(.periodic(from: .now, by: 30)) { tick in
+            roster(at: tick.date)
+        }
+    }
+
+    private func roster(at now: Date) -> some View {
+        let speakers = session.roster(at: now)
         return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(session.muted.sorted(), id: \.self) { handle in
                     Button("Unmute ~\(handle)") { session.setMuted(handle, false) }
                         .frame(minHeight: 44).foregroundStyle(ink.dim)
@@ -552,15 +746,32 @@ struct ChatView: View {
                         session.showWho = false
                     } label: {
                         HStack {
-                            speaker(handle).bold()
+                            speaker(handle, badges: false).bold()
                             Spacer()
                             Image(systemName: "arrowshape.turn.up.left").foregroundStyle(ink.dim)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Reply to \(handle)")
-                    invites(handle)
+                    ForEach(session.activity(handle, at: now), id: \.self) { game in
+                        HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                let badge = String((game.tag ?? game.joinURL?.host ?? "777").prefix(16))
+                                let colour = ink.scheme == .light ? ink.link : Color(hex: game.colour ?? "64df83")
+                                (Text(verbatim: "[\(badge)]").foregroundColor(colour)
+                                 + Text(verbatim: " " + (game.doing ?? "")))
+                                    .lineLimit(2)
+                                let details = game.details(at: now)
+                                if !details.isEmpty {
+                                    Text(verbatim: details).foregroundStyle(ink.dim)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            invite(game, for: handle, compact: true).fixedSize()
+                        }.font(.footnote.monospaced()).padding(.bottom, 6)
+                    }
+                    Divider()
                 }
             }.font(.system(.subheadline, design: .monospaced)).padding(.horizontal, 14)
         }
+        .refreshable { await session.refreshTags() }
     }
 }
 
@@ -714,6 +925,128 @@ private struct CommandPreview: View {
             }
         }.background(terminal.bar)
         Text("Private preview. Sending runs it again.").font(.footnote.monospaced()).foregroundStyle(ink.dim)
+    }
+}
+
+private struct LayerPad: View {
+    @Environment(\.ink) private var ink
+    let input: LayerInput
+    @GestureState private var moving = false
+    @GestureState private var usingTool = false
+
+    private func steer(_ keys: Set<LayerKey>) {
+        let previous = input.held.subtracting([.use])
+        for key in previous.subtracting(keys) { input.press(key, false) }
+        for key in keys.subtracting(previous) { input.press(key, true) }
+    }
+
+    private func arrow(_ key: LayerKey, _ symbol: String) -> some View {
+        Image(systemName: symbol).frame(width: 44, height: 44)
+            .foregroundStyle(input.held.contains(key) ? ink.bg : ink.accent)
+            .background(input.held.contains(key) ? ink.accent : ink.bg)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(String(key.rawValue.dropFirst(5)))
+            .accessibilityAction { input.tap(key) }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                arrow(.left, "arrow.left").offset(x: -44)
+                arrow(.right, "arrow.right").offset(x: 44)
+                arrow(.up, "arrow.up").offset(y: -44)
+                arrow(.down, "arrow.down").offset(y: 44)
+                Circle().fill(ink.dim).frame(width: 8, height: 8).accessibilityHidden(true)
+            }
+            .frame(width: 132, height: 132).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($moving) { _, held, _ in held = true }
+                .onChanged { touch in
+                    steer(LayerKey.directions(at: CGSize(width: touch.location.x - 66, height: touch.location.y - 66)))
+                }
+                .onEnded { _ in steer([]) })
+            .onChange(of: moving) { _, active in if !active { steer([]) } }
+            VStack(spacing: 0) {
+                Text("[use]").bold().frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(usingTool ? ink.bg : ink.accent)
+                    .background(usingTool ? ink.accent : ink.bg)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .updating($usingTool) { _, held, _ in held = true }
+                        .onChanged { _ in input.press(.use, true) }
+                        .onEnded { _ in input.press(.use, false) })
+                    .onChange(of: usingTool) { _, active in if !active { input.press(.use, false) } }
+                    .accessibilityAddTraits(.isButton).accessibilityLabel("Use")
+                    .accessibilityAction { input.tap(.use) }
+                Button { input.tap(.bag) } label: { Text("[bag]").frame(maxWidth: .infinity, minHeight: 44) }
+                Button { input.tap(.map) } label: { Text("[map]").frame(maxWidth: .infinity, minHeight: 44) }
+            }.frame(maxWidth: 112).foregroundStyle(ink.link)
+        }
+        .font(.system(.subheadline, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.75)
+        .padding(6).frame(maxWidth: .infinity).background(ink.bar)
+        .onDisappear { input.release() }
+    }
+}
+
+private struct ReplyEditor: View {
+    @Binding var saved: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+
+    var body: some View {
+        let lines = draft.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let valid = lines.count <= 8 && lines.allSatisfy { $0.count <= 60 && !$0.hasPrefix("/") }
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: $draft).font(.body.monospaced()).frame(minHeight: 170)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                } footer: {
+                    Text("One per line, up to 8 replies of 60 characters each. No slash commands. Tapping a button sends it immediately to global chat.")
+                        .foregroundStyle(valid ? Color.secondary : Color.red)
+                }
+            }
+            .navigationTitle("Quick replies").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { saved = lines.joined(separator: "\n"); dismiss() }.disabled(!valid)
+                }
+            }
+        }.onAppear { draft = saved }
+    }
+}
+
+private struct LayerBubble<Actions: View>: View {
+    @Environment(\.ink) private var ink
+    @Binding var profile: LayerProfile
+    let size: CGSize
+    let division: CGRect?
+    let unread: Int
+    let mentions: Int
+    @ViewBuilder let actions: () -> Actions
+    @GestureState private var drag = CGSize.zero
+
+    var body: some View {
+        var moving = profile
+        moving.moveBubble(by: drag, in: size)
+        return Button { profile.display = .overlay } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "bubble.left.fill")
+                Text(unread > 99 ? "99+" : "\(unread)")
+                if mentions > 0 { Text("@\(min(99, mentions))").bold().foregroundStyle(ink.alert) }
+            }.font(.caption.monospaced()).foregroundStyle(ink.accent)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 78, height: 46).background(ink.bar, in: Capsule())
+                .overlay(Capsule().strokeBorder(ink.accent, lineWidth: 1))
+        }
+        .accessibilityLabel("Show chat, \(unread) unread, \(mentions) mentions")
+        .accessibilityHint("Hold for Layer controls")
+        .contextMenu { actions() }
+        .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("layerSplit"))
+            .updating($drag) { value, delta, _ in delta = value.translation }
+            .onEnded { profile.moveBubble(by: $0.translation, in: size) })
+        .position(LayerProfile.bubbleCenter(moving.bubble, in: size, division: division))
     }
 }
 

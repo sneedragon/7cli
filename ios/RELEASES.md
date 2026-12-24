@@ -1,3 +1,23 @@
+# 7CLI for iPhone 0.1.11 · Layer 777 and /global
+
+```text
+~you> /layer
+```
+
+On an unfolded Duo, choose **… → Game first · 75%** to give Layer most of the screen. Drag the divider to fine-tune it, swap sides, or float chat over the game. Tap **×** to hide chat and keep playing. Tap the bubble to bring chat back. Leaving the game requires confirmation under **Close Layer 777**.
+
+- Keep your thumb off the map. **… → Gamepad** puts an eight-way pad, **[use]**, **[bag]** and **[map]** above the chat prompt. The controls slide out of the way when you type.
+- Open `/who` to see [who’s playing](README.md#whos-playing), what they’re doing, how long they’ve played and how many seats are open. Joinable rooms appear first. Pull down to refresh or tap **[join]** to jump in.
+- Swipe right on a message to reply. Tap **@** to catch up on mentions and replies. You can turn off mention haptics in **Play settings**.
+- Save up to eight quick replies. **Tapping ↵ posts immediately to global chat** and keeps your draft.
+- Check BeetleGame cooldowns while playing. **Screenshot mode** hides the chat controls until you take a screenshot, tap the screen or wait 15 seconds.
+- Each fold position remembers its layout. Opening the keyboard moves chat clear of the hinge while the game keeps its size.
+- Layer now remembers its login across launches while the session is valid. Signing out of 7CLI clears the Layer login too. Public presence stays off by default and remembers your choice per account.
+
+This update also fixes extra spaces in slash commands, stale messages after a full history refresh and expired sign-ins during interrupted requests.
+
+[Layer controls](README.md#layer-777-and-chat) · [Build on a Mac](README.md#install)
+
 # 7CLI for iPhone 0.1.10 · Adjustable Layer split
 
 ```text

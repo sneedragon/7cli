@@ -17,6 +17,7 @@ struct Login: Decodable, Identifiable {
 struct Account: Codable, Equatable {
     let cliToken: String
     let handle: String
+    var layerStoreID: UUID?
 }
 
 struct Poll: Decodable {
@@ -37,9 +38,29 @@ struct Tag: Decodable, Hashable {
     var url: String? = nil
     var join: String? = nil
     var party: [Int]? = nil
+    var doing: String? = nil
+    var since: Double? = nil
+
+    private var slots: Int? {
+        guard let party, party.count == 2, party[0] >= 0, party[1] > 0 else { return nil }
+        return max(0, party[1] - party[0])
+    }
+
+    func details(at now: Date) -> String {
+        var parts: [String] = []
+        if let party, let slots {
+            parts.append("\(party[0])/\(party[1])")
+            parts.append(slots == 0 ? "full" : "\(slots) open")
+        }
+        if let since, since > 0, since <= now.timeIntervalSince1970 * 1000 {
+            let minutes = Int((now.timeIntervalSince1970 - since / 1000) / 60)
+            if minutes >= 1 { parts.append(minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h") }
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var joinURL: URL? {
-        if let party, party.count == 2, party[0] >= party[1] { return nil }
+        if party != nil && (slots ?? 0) == 0 { return nil }
         guard let url, let base = URL(string: url), base.scheme?.lowercased() == "https",
               let host = base.host, !host.isEmpty, base.user == nil, base.password == nil,
               let join, !join.isEmpty, !join.hasPrefix("//"), !join.contains("\\"),
@@ -48,6 +69,25 @@ struct Tag: Decodable, Hashable {
               link.scheme?.lowercased() == "https", link.host?.lowercased() == host.lowercased(),
               (link.port ?? 443) == (base.port ?? 443), link.user == nil, link.password == nil else { return nil }
         return link
+    }
+}
+
+extension Tag {
+    private enum CodingKeys: CodingKey { case tag, colour, url, join, party, doing, since }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        tag = try? fields.decode(String.self, forKey: .tag)
+        colour = try? fields.decode(String.self, forKey: .colour)
+        url = try? fields.decode(String.self, forKey: .url)
+        join = try? fields.decode(String.self, forKey: .join)
+        since = try? fields.decode(Double.self, forKey: .since)
+        if let text = try? fields.decode(String.self, forKey: .doing) {
+            doing = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(120))
+        }
+        // A malformed party must disable its invite without losing everyone else's activity.
+        do { party = try fields.decodeIfPresent([Int].self, forKey: .party) }
+        catch { party = [] }
     }
 }
 
@@ -123,6 +163,10 @@ struct Message: Decodable, Identifiable, Equatable {
         (lhs.count, lhs) < (rhs.count, rhs)
     }
 
+    static func isReplySwipe(_ delta: CGSize) -> Bool {
+        delta.width >= 52 && delta.width > abs(delta.height) * 2
+    }
+
     static func newCount(in messages: [Message], after id: String?) -> Int {
         guard let id else { return 0 }
         return messages.reversed().prefix { ordered(id, $0.id) }.count
@@ -171,13 +215,18 @@ enum ChatError: LocalizedError, Equatable {
     }
 }
 
+func commandParts(_ line: String) -> (String, String) {
+    let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+    let rest = parts.count > 1 ? String(parts[1].drop(while: \.isWhitespace)) : ""
+    return (parts.first?.lowercased() ?? "", rest)
+}
+
 func outgoingText(_ input: String) throws -> String {
     let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed.hasPrefix("/") else { return trimmed }
     if trimmed.hasPrefix("//") { return String(trimmed.dropFirst()) }
-    let pieces = trimmed.split(maxSplits: 1, whereSeparator: \.isWhitespace)
-    let rest = pieces.count > 1 ? String(pieces[1]) : ""
-    switch pieces[0].lowercased() {
+    let (command, rest) = commandParts(trimmed)
+    switch command {
     case "/flip": return "flips a coin: " + (Bool.random() ? "heads" : "tails")
     case "/roll":
         let max = min(1_000_000, Swift.max(2, Int(rest) ?? 100))
@@ -271,7 +320,7 @@ struct CommandTip: Identifiable {
             .init("/flip", "Your phone picks heads or tails, 50/50. Send the result to global chat.", "flips a coin: heads"),
             .init("/roll", "Roll dice in chat. Use /roll 6 for a six-sided die or /roll alone for 1–100.", "/roll 6  →  rolls 4 (1-6)"),
             .init("/shrug", "Post a shrug by itself or after your message.", "/shrug gg  →  gg ¯\\_(ツ)_/¯"),
-            .init("/r", "Reply to a selected message or name a speaker. Also /reply.", "/r ~iris game tonight?"),
+            .init("/r", "Swipe right to reply or name a speaker. While scrolled up, tap @ to jump to new mentions and replies. Also /reply.", "/r ~iris game tonight?"),
             .init("/react", "Toggle a reaction on the selected or latest message. Pick 1–5 in order.", "1 😹  2 🤍  3 👍  4 😮  5 🔥"),
             .init("//", "Send a literal slash instead of running a command.", "//help  →  /help")
         ]),
@@ -291,7 +340,7 @@ struct CommandTip: Identifiable {
             .init("/trophy", "View your trophy shelf or add a handle for theirs. Also /beetle.", "/trophy ~iris")
         ]),
         ("People & history", [
-            .init("/who", "See recent speakers. Tap Join beside an available game to open its invite.", opens: true),
+            .init("/who", "See activity, open slots and time in game. Joinable rooms come first. Pull down to refresh or tap a handle to reply.", opens: true),
             .init("/find", "Search loaded chat by text or handle. Clear the search to see all messages.", "/find ~iris", opens: true),
             .init("/older", "Load an earlier page of chat."),
             .init("/mute", "Hide a speaker on this phone.", "/mute ~iris"),
@@ -300,12 +349,12 @@ struct CommandTip: Identifiable {
         ]),
         ("Your terminal", [
             .init("/theme", "Preview Remilia, Classic, Sakura, Amber, Ice and OLED. Change chat size or hide timestamps.", "/theme amber", opens: true),
-            .init("/presence", "Show your public 7CLI tag on 777 with on. Hide it with off.", "/presence off"),
+            .init("/presence", "Show your public 7CLI tag on 777 with on. Hide it with off. This phone remembers your choice per account.", "/presence off"),
             .init("/logout", "Ask to sign out of 777 on this phone.")
         ]),
         ("Web games", Arcade.allCases.filter { $0.url != nil }.map {
             if $0 == .layer {
-                return CommandTip("/play layer", "Play Layer 777 beside chat on the unfolded Duo. Drag the divider to resize or choose Flex split in the menu. Also /layer777.", "/layer")
+                return CommandTip("/play layer", "Play Layer 777 with chat. Use … for Game first, Flex split, overlay or screenshot mode. Hold the bubble for controls. ↵ quick replies send immediately. Also /layer777.", "/layer")
             }
             return CommandTip("/play " + $0.rawValue, "Open " + $0.title + " in the in-app browser.")
         })
