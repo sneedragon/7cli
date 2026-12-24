@@ -1,0 +1,543 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class Session {
+    let client: Client
+    var handle: String?
+    private(set) var muted = Set<String>()
+    var visibleMessages: [Message] { muted.isEmpty ? messages : messages.filter { !muted.contains($0.handle) } }
+    var displayedMessages: [Message] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return visibleMessages }
+        return visibleMessages.filter {
+            $0.text.localizedCaseInsensitiveContains(term) ||
+            ("~" + $0.handle).localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    private var interruptedDraft: (user: String, text: String, shortcut: String?, target: Message?)?
+    private var historyLimit = 500
+    private var pendingOlder = false
+    private var pendingRefresh = false
+    var login: Login?
+    var starting = false
+    var demo = false
+    var sharing = false
+    private var byID: [String: Message] = [:]
+    private(set) var messages: [Message] = [] {
+        didSet {
+            byID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+            if let selected = reply, let current = byID[selected.id], selected != current { reply = current }
+        }
+    }
+
+    func visibleMessage(_ id: String) -> Message? {
+        guard let message = byID[id], !muted.contains(message.handle) else { return nil }
+        return message
+    }
+
+    var tags: [String: [Tag]] = [:]
+    var error: String?
+    var status: String?
+    private var messageText = ""
+    private var shortcut: String?
+    var hasParkedDraft: Bool { shortcut != nil }
+    var draft: String {
+        get { shortcut ?? messageText }
+        set {
+            if shortcut == nil { messageText = newValue }
+            else { shortcut = newValue.isEmpty ? nil : newValue }
+        }
+    }
+    var reply: Message?
+    var query = ""
+    var theme = TerminalTheme(rawValue: UserDefaults.standard.string(forKey: "terminalTheme") ?? "") ?? .classic
+    var showTheme = false
+    var showHelp = false
+    var helpQuery = ""
+    var showWho = false
+    var arcade: Arcade?
+    var layerOpen = false
+
+    var room: GameRoom?
+    var showBeetle = false
+    private(set) var game = BeetlePanel()
+    var confirmLogout = false
+    var working = false
+    var cursor: String?
+    private var accountID = UUID()
+    private var mine = Set<String>()
+    private var fetching = false
+    private var nextTags = Date.distantPast
+    private var tagsFetched = Date.distantPast
+
+    func invites(_ handle: String) -> [Tag] {
+        guard Date.now.timeIntervalSince(tagsFetched) < 150 else { return [] }
+        return tags[handle, default: []]
+    }
+
+    init(client: Client = Client(), restore: Bool = true) {
+        self.client = client
+        if restore {
+            do {
+                try client.restore()
+                if let user = client.account?.handle { signedIn(user) }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func signedIn(_ user: String) {
+        handle = user
+        muted = Set(UserDefaults.standard.stringArray(forKey: "muted." + user.lowercased()) ?? [])
+        if let interruptedDraft, interruptedDraft.user == user {
+            messageText = interruptedDraft.text
+            shortcut = interruptedDraft.shortcut
+            reply = interruptedDraft.target
+        }
+        interruptedDraft = nil
+    }
+
+    func setMuted(_ name: String, _ hide: Bool) {
+        guard let handle, name != handle.lowercased() else { error = "You can’t mute yourself."; return }
+        if hide {
+            muted.insert(name)
+            if reply?.handle == name { reply = nil }
+        } else { muted.remove(name) }
+        if !demo { UserDefaults.standard.set(Array(muted), forKey: "muted." + handle.lowercased()) }
+    }
+
+    func start() async {
+        guard !starting, handle == nil, login == nil else { return }
+        starting = true
+        defer { starting = false }
+        error = nil
+        do {
+            let data = try await client.hub("cli/start")
+            let ticket = try JSONDecoder().decode(Login.self, from: data)
+            guard !ticket.code.isEmpty, !ticket.secret.isEmpty else { throw ChatError.malformed }
+            login = ticket
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func poll(_ ticket: Login) async {
+        let expiry = Date().addingTimeInterval(Double(min(600, ticket.expiresIn)))
+        do {
+            while Date() < expiry, login?.id == ticket.id {
+                try await Task.sleep(for: .seconds(2))
+                guard login?.id == ticket.id, Date() < expiry else { break }
+                let data: Data
+                do {
+                    data = try await client.hub("cli/poll", ["code": ticket.code, "secret": ticket.secret])
+                } catch let issue as URLError where issue.code != .cancelled {
+                    continue
+                } catch ChatError.http(let code) where code == 429 || (500...599).contains(code) {
+                    try await Task.sleep(for: .seconds(3))
+                    continue
+                }
+                try Task.checkCancellation()
+                guard login?.id == ticket.id else { return }
+                let result = try JSONDecoder().decode(Poll.self, from: data)
+                if result.status == "expired" { break }
+                if result.status == "ok" {
+                    guard let token = result.cliToken, let user = result.handle,
+                          !token.isEmpty, !user.isEmpty else { throw ChatError.malformed }
+                    try client.setAccount(Account(cliToken: token, handle: user))
+                    signedIn(user)
+                    login = nil
+                    return
+                }
+            }
+            throw ChatError.expired
+        } catch {
+            guard !Task.isCancelled, login?.id == ticket.id else { return }
+            login = nil
+            self.error = (error as? ChatError) == .http(404) ? ChatError.expired.localizedDescription : error.localizedDescription
+        }
+    }
+
+    private func reset() {
+        accountID = UUID()
+        handle = nil
+        demo = false
+        sharing = false
+        shortcut = nil
+        messageText = ""
+        query = ""
+        reply = nil
+        messages = []
+        mine.removeAll()
+        muted.removeAll()
+        pendingOlder = false
+        pendingRefresh = false
+        historyLimit = 500
+        tags = [:]
+        error = nil
+        status = nil
+        working = false
+        fetching = false
+        showTheme = false
+        showHelp = false
+        helpQuery = ""
+        showWho = false
+        arcade = nil
+        layerOpen = false
+        room = nil
+        showBeetle = false
+        game = BeetlePanel()
+        cursor = nil
+        nextTags = .distantPast
+    }
+
+    func logout() async {
+        if demo { reset(); return }
+        let token = client.account?.cliToken
+        do {
+            try client.setAccount(nil)
+            reset()
+            if let token {
+                do { try await client.hub("cli/logout", token: token) }
+                catch { self.error = "Signed out locally. Couldn’t confirm revocation with 777." }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func presence(_ active: Bool) async {
+        guard !demo, let token = client.account?.cliToken else { return }
+        do {
+            try await client.hub(active ? "cli/ping" : "cli/leave", token: token)
+        } catch {
+            if !Task.isCancelled, handle != nil { self.error = "777 couldn’t confirm the presence change." }
+        }
+    }
+
+    private func failed(_ issue: Error, polling: Bool = false) {
+        if Task.isCancelled { return }
+        if issue as? ChatError == .expired {
+            if let handle, !draft.isEmpty { interruptedDraft = (handle, messageText, shortcut, reply) }
+            reset()
+            error = issue.localizedDescription
+        } else if polling {
+            status = issue.localizedDescription
+        } else {
+            error = issue.localizedDescription
+        }
+    }
+
+    func follow() async {
+        guard !demo, handle != nil else { return }
+        let id = accountID
+        var tagLookup: Task<Void, Never>?
+        defer { tagLookup?.cancel() }
+        while !Task.isCancelled, id == accountID {
+            await refresh()
+            guard !Task.isCancelled, id == accountID else { return }
+            if nextTags < Date.now {
+                let handles = Set(visibleMessages.suffix(100).map(\.handle))
+                if !handles.isEmpty {
+                    nextTags = Date.now.addingTimeInterval(60)
+                    tagLookup = Task {
+                        let data = try? await client.hub("api/where", ["handles": Array(handles)])
+                        guard !Task.isCancelled, id == accountID else { return }
+                        guard let data, let locations = try? JSONDecoder().decode(Locations.self, from: data) else {
+                            tagsFetched = .distantPast
+                            return
+                        }
+                        tagsFetched = .now
+                        tags = locations.where
+                    }
+                }
+            }
+            try? await Task.sleep(for: .seconds(status == nil ? 4 : 30))
+        }
+    }
+
+    func refresh(older: Bool = false) async {
+        guard !demo, handle != nil else { return }
+        if fetching {
+            if older { pendingOlder = true } else { pendingRefresh = true }
+            return
+        }
+        if older && cursor == nil { error = "No earlier messages available."; return }
+        let id = accountID
+        fetching = true
+        do {
+            var page = try await client.page(before: older ? cursor : nil)
+            var batch = page.messages
+            let known = byID.keys
+            var gap = !older && !known.isEmpty && !batch.isEmpty && !batch.contains { known.contains($0.id) }
+            // Bound automatic catch-up. Longer gaps remain reachable with /older.
+            for _ in 0..<3 {
+                guard gap, id == accountID, page.has_more != false, let before = page.next_cursor else { break }
+                try Task.checkCancellation()
+                page = try await client.page(before: before)
+                batch += page.messages
+                gap = !page.messages.contains { known.contains($0.id) }
+                if page.messages.isEmpty || page.next_cursor == before { break }
+            }
+            guard id == accountID else { return }
+            try Task.checkCancellation()
+            if older || messages.isEmpty || gap { cursor = page.has_more == false ? nil : page.next_cursor }
+            if gap && cursor != nil { error = "Chat caught up. Use /older for earlier messages." }
+            var updated = Message.merged(gap ? [] : messages, with: batch, history: older)
+            if older { historyLimit = max(historyLimit, updated.count) }
+            if updated.count > historyLimit {
+                updated = Array(updated.suffix(historyLimit))
+                cursor = updated.first?.id
+            }
+            if messages != updated { messages = updated }
+            status = nil
+        } catch {
+            if id == accountID { failed(error, polling: !older) }
+        }
+        guard id == accountID else { return }
+        fetching = false
+        if pendingRefresh {
+            pendingRefresh = false
+            if !Task.isCancelled { await refresh() }
+        } else if pendingOlder {
+            pendingOlder = false
+            if !Task.isCancelled && !older { await refresh(older: true) }
+        }
+    }
+
+    func reacted(_ emoji: String, to message: Message) -> Bool {
+        (byID[message.id] ?? message).reactions.first(where: { $0.emoji == emoji })?.is_reacted ?? mine.contains(message.id + " " + emoji)
+    }
+
+    func react(_ emoji: String, to message: Message) async {
+        guard !working else { return }
+        if demo { error = "Preview only. No reaction sent."; return }
+        let id = accountID
+        working = true
+        defer { if id == accountID { working = false } }
+        let on = !reacted(emoji, to: message)
+        do {
+            try await client.chat(body: ["emoji": emoji, "is_reacted": on], reactionID: message.id)
+            guard id == accountID else { return }
+            let key = message.id + " " + emoji
+            if on { mine.insert(key) } else { mine.remove(key) }
+            if sharing, let token = client.account?.cliToken {
+                _ = try? await client.hub("cli/react", ["id": message.id, "emoji": emoji, "on": on], token: token)
+            }
+            await refresh()
+        } catch { if id == accountID { failed(error) } }
+    }
+
+    func showShelf(_ name: String) {
+        guard !game.busy else { return }
+        guard let url = BeetleStatus.shelf(name) else { error = "Use /trophy [~handle]"; return }
+        game.shelf = url
+        showBeetle = true
+    }
+
+    func beetle(_ action: BeetleAction? = nil) async {
+        guard handle != nil, !game.busy else { return }
+        game.shelf = nil
+        showBeetle = true
+        game.note = nil
+        game.problem = nil
+        if demo {
+            game.update(BeetleStatus(level: 7, xp: 777, beetle_count: 12, inventory: ["blue_beetle": 3, "cheese": 14],
+                                     cooldowns: ["beetleHunt": 125000, "claimUBC": 4150000]))
+            game.note = "Offline preview. No game actions sent."
+            return
+        }
+        if let action, let deadline = game.deadlines[action], deadline > Date.now {
+            game.problem = "\(action.label) is on cooldown."
+            return
+        }
+        let id = accountID
+        game.busy = true
+        defer { if id == accountID { game.busy = false } }
+        do {
+            let before = try await client.beetleStatus()
+            guard id == accountID else { return }
+            game.update(before)
+            guard let action else { return }
+            guard game.deadlines[action] == nil else {
+                game.problem = "\(action.label) is on cooldown."
+                return
+            }
+            let result = try await client.beetleAction(action)
+            guard id == accountID else { return }
+            game.note = "✓ " + action.label + (result.reward.isEmpty ? "" : " · " + result.reward)
+            // A failed status refresh must never replay a successful action.
+            let after = try await client.beetleStatus()
+            guard id == accountID else { return }
+            game.update(after)
+            if result.reward.isEmpty, let gained = after.gains(from: before) {
+                if !gained.isEmpty { game.note = "✓ " + action.label + " · " + gained }
+                else if action == .hunt { game.note = "✓ Beetle Hunt · no beetles this time" }
+            }
+        } catch {
+            guard id == accountID else { return }
+            if error as? ChatError == .expired { failed(error); return }
+            if let ms = (error as? BeetleIssue)?.cooldownMs, let action {
+                game.deadlines[action] = Date.now.addingTimeInterval(ms / 1000)
+            }
+            game.problem = game.note == nil ? error.localizedDescription : "Status update failed. Refresh to check your inventory."
+        }
+    }
+
+    func openGame(_ game: Arcade) {
+        if game == .layer {
+            guard !demo, handle != nil else { return }
+            arcade = nil
+            layerOpen = true
+        } else {
+            arcade = game
+        }
+    }
+
+    func insertCommand(_ command: String) {
+        guard !working else { return }
+        // Keep the message separate from shortcuts that take their own arguments.
+        if !messageText.isEmpty && !["/r", "/shrug", "//"].contains(command) {
+            shortcut = command + " "
+            return
+        }
+        shortcut = nil
+        if draft.hasPrefix("/") && !draft.hasPrefix("//") {
+            draft = String(draft.drop(while: { !$0.isWhitespace }).drop(while: \.isWhitespace))
+        }
+        draft = command + (command == "//" ? "" : " ") + draft
+    }
+
+    func submit() async {
+        let original = draft
+        let originalQuery = query
+        let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !working, !line.isEmpty, handle != nil else { return }
+        error = nil
+        let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+        let command = parts[0].lowercased()
+        var rest = parts.count > 1 ? String(parts[1]) : ""
+        let selected = reply
+        let standalone = hasParkedDraft && ["/roll", "/flip"].contains(command)
+        var target = standalone ? nil : selected
+        var body = line
+        switch command {
+        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777":
+            let args = rest.split(whereSeparator: \.isWhitespace)
+            let direct = command != "/play" && command != "/games"
+            let name = direct ? String(command.dropFirst()) : (args.first?.lowercased() ?? "games")
+            guard let choice = Arcade(rawValue: name == "layer777" ? "layer" : name),
+                  direct ? args.isEmpty : args.count <= 2 else {
+                error = "Use /play to see the game list."
+                return
+            }
+            guard !demo || choice.url == nil else {
+                error = "Try /draw, /glow or /daily offline. Web games need a live session."
+                return
+            }
+            if args.count == 2 {
+                guard let invite = GameRoom(choice, code: String(args[1])) else {
+                    error = "Use a five-character room code for saloon, spidertag, radops or radzombies."
+                    return
+                }
+                room = invite
+            } else {
+                openGame(choice)
+            }
+        case "/trophy", "/beetle":
+            guard !game.busy else { return }
+            showShelf(rest.isEmpty ? handle ?? "" : rest)
+            if error != nil { return }
+        case "/cd", "/cooldowns", "/inventory", "/inv", "/claim", "/hunt", "/ubc", "/cheese", "/junk", "/faucet":
+            guard rest.isEmpty else { error = "Use \(command) without arguments."; return }
+            guard !game.busy else { return }
+            draft = ""
+            await beetle(BeetleAction(command: command))
+            return
+        case "/theme":
+            let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
+            if name.isEmpty { showTheme = true }
+            else if let choice = TerminalTheme(rawValue: name) { theme = choice }
+            else { error = "Choose " + TerminalTheme.allCases.map(\.rawValue).joined(separator: ", "); return }
+        case "/help":
+            helpQuery = rest
+            showHelp = true
+        case "/who", "/muted": showWho = true
+        case "/mute", "/unmute":
+            let name = rest.lowercased().replacing(/^[@~]/, with: "")
+            guard name.wholeMatch(of: /[a-z0-9_.-]+/) != nil else { error = "Enter a handle."; return }
+            setMuted(name, command == "/mute")
+            if error != nil { return }
+        case "/find": query = rest
+        case "/older": await refresh(older: true)
+        case "/logout": confirmLogout = true
+        case "/presence":
+            guard !demo, ["on", "off"].contains(rest) else { error = "Use /presence on or /presence off after sign-in."; return }
+            sharing = rest == "on"
+        default:
+            if ["/r", "/reply", "/react"].contains(command) {
+                if rest.hasPrefix("~") {
+                    let args = rest.dropFirst().split(maxSplits: 1, whereSeparator: \.isWhitespace)
+                    guard let name = args.first else { error = "Enter a handle."; return }
+                    target = visibleMessages.last { $0.handle == name.lowercased() }
+                    rest = args.count > 1 ? String(args[1]) : ""
+                } else if target == nil {
+                    target = displayedMessages.last { command == "/react" || $0.handle != handle?.lowercased() }
+                }
+                guard let target else { error = "No matching message loaded."; return }
+                if command == "/react" {
+                    let choices = Reaction.choices
+                    if let n = Int(rest), (1...choices.count).contains(n) { rest = choices[n - 1] }
+                    guard choices.contains(rest) else { error = "Use /react [~user] 1–5"; return }
+                    await react(rest, to: target)
+                    if error == nil, draft.trimmingCharacters(in: .whitespacesAndNewlines) == line { draft = "" }
+                    return
+                }
+                if rest.isEmpty { reply = target; draft = ""; return }
+                body = rest
+            }
+            let id = accountID
+            working = true
+            defer { if id == accountID { working = false } }
+            do {
+                var payload: [String: Any] = ["text": try outgoingText(body)]
+                guard !demo else { error = "Preview only. No message sent."; return }
+                if let target { payload["reply_to_id"] = target.id }
+                try await client.chat(body: payload)
+                guard id == accountID else { return }
+                if draft.hasPrefix(original) { draft.removeFirst(original.count) }
+                if !standalone && reply?.id == selected?.id { reply = nil }
+                if !standalone && query == originalQuery { query = "" }
+                await refresh()
+            } catch { if id == accountID { failed(error) } }
+            return
+        }
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == line { draft = "" }
+    }
+
+    func preview() {
+        guard handle == nil, login == nil, !starting else { return }
+        let sample = """
+        [{"id":"1","author":{"handle":"ribbon"},"text":"gm everybody"},
+        {"id":"2","author":{"handle":"canal"},"text":"anyone playing saloon?"},
+        {"id":"3","author":{"handle":"iris"},"text":"i have 3 chips left","reply_to_id":2},
+        {"id":"4","author":{"handle":"canal"},"text":"plenty"},
+        {"id":"5","author":{"handle":"cobalt"},"text":"going for wave 20 if anyone wants in","reactions":[{"emoji":"🔥","count":3}]},
+        {"id":"6","author":{"handle":"ribbon"},"text":"give me a sec"},
+        {"id":"7","author":{"handle":"guest"},"text":"playing on the train rn"},
+        {"id":"8","author":{"handle":"iris"},"text":"what stop?","reply_to_id":"7"},
+        {"id":"9","author":{"handle":"guest"},"text":"just passed canal"},
+        {"id":"10","author":{"handle":"cobalt"},"text":"wave 19..."},
+        {"id":"11","author":{"handle":"ribbon"},"text":"DON’T MOVE"},
+        {"id":"12","author":{"handle":"cobalt"},"text":"made it","reactions":[{"emoji":"😹","count":2},{"emoji":"🤍","count":4}]},
+        {"id":"13","author":{"handle":"canal"},"text":"table is still open btw"},
+        {"id":"14","author":{"handle":"iris"},"text":"still got those 3 chips","reply_to_id":"13"},
+        {"id":"15","author":{"handle":"ribbon"},"text":"deal me in"}]
+        """
+        do {
+            messages = try JSONDecoder().decode([Message].self, from: Data(sample.utf8))
+            tags = ["guest": [Tag(tag: "7CLI", colour: "#63de83")],
+                    "cobalt": [Tag(tag: "RADZ", colour: "#ff7f98")],
+                    "canal": [Tag(tag: "SALOON", colour: "#ffc86a")]]
+            demo = true
+            error = nil
+            handle = "guest"
+        } catch { self.error = error.localizedDescription }
+    }
+}

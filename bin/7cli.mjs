@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
+import { homedir } from 'node:os';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
 import { HubClient, joinURL } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
-import { firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
+import { browserCommand, firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, defaultLogPath, sendNotify } from '../lib/extras.mjs';
 import { DEFAULT_CLIENT_ID, DiscordBridge } from '../lib/discord-rpc.mjs';
@@ -45,6 +46,7 @@ function nameColor(handle, isMe) {
 
 function sanitize(s) {
   return String(s ?? '')
+    .replace(/\r\n?/g, '\n')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
     .replace(/\x1b[@-Z\\-_]/g, '')
@@ -61,14 +63,34 @@ function hexBadge(tag, hex, url) {
   return safe ? osc8(safe, styled, NO_COLOR) : styled;
 }
 
-function wrapText(text, width) {
+function gameLinks(game) {
+  const badge = hexBadge(game.tag, game.colour, game.url);
+  const link = joinURL(game);
+  if (!link) return badge;
+  return badge + ' ' + (NO_COLOR ? 'Join ' + link : osc8(link, cyan('Join')));
+}
+
+function richMeta(game) {
+  const bits = [];
+  if (game.doing) bits.push(sanitize(game.doing).replace(/\s+/g, ' ').trim());
+  if (Array.isArray(game.party) && game.party.length === 2) bits.push(`(${game.party[0]}/${game.party[1]})`);
+  if (typeof game.since === 'number') {
+    const m = Math.floor((Date.now() - game.since) / 60_000);
+    if (m >= 1) bits.push(m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`);
+  }
+  return bits.length ? dim(` · ${bits.join(' ')}`) : '';
+}
+
+function wrapText(text, firstWidth, width) {
   const out = [];
   for (const rawLine of text.split(/\r?\n/)) {
     if (!rawLine) { out.push(''); continue; }
     let line = rawLine;
-    while (line.length > width) {
-      let cut = line.lastIndexOf(' ', width);
-      if (cut < Math.floor(width * 0.4)) cut = width;
+    while (line.length > (out.length ? width : firstWidth)) {
+      const available = out.length ? width : firstWidth;
+      let cut = line.lastIndexOf(' ', available);
+      if (cut < Math.max(1, Math.floor(available * 0.4))) cut = available;
+      if (/[\uD800-\uDBFF]/.test(line[cut - 1])) cut++;
       out.push(line.slice(0, cut).trimEnd());
       line = line.slice(cut).trimStart();
     }
@@ -78,11 +100,9 @@ function wrapText(text, width) {
 }
 
 function openBrowser(url) {
-  const cmd = process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
-    : ['xdg-open', [url]];
   try {
-    const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
+    const [executable, args] = browserCommand(url);
+    const child = spawn(executable, args, { detached: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
   } catch {}
@@ -113,10 +133,13 @@ async function loginFlow(hub, file) {
     console.error(red(`Could not start sign-in at ${HUB_URL} (${start.status || 'no connection'}).`));
     process.exit(1);
   }
-  const { code, secret, url } = start.data;
+  const { code, secret } = start.data;
+  const login = new URL('/cli/auth', HUB_URL);
+  login.searchParams.set('code', code);
+  const url = login.href;
   console.log('');
   console.log(bold('Sign in to 7CLI'));
-  console.log(`Code: ${bold(green(code))}`);
+  console.log(`Code: ${bold(green(sanitize(code)))}`);
   console.log(`Open: ${cyan(url)}`);
   console.log(dim('Waiting for browser confirmation...'));
   openBrowser(url);
@@ -168,6 +191,8 @@ async function main() {
       '  SEVENCLI_LOG          Path to chat log file',
       '  SEVENCLI_NO_PRESENCE  Set to 1 to disable presence by default',
       '  SEVENCLI_IMAGES       Set to 1 to auto-preview images by default',
+      '  SEVENCLI_RPC          Set to 1 to enable Discord Rich Presence by default',
+      '  DISCORD_CLIENT_ID     Override the Discord Application ID for --rpc',
       '  NO_COLOR              Disable ANSI colors',
     ].join('\n'));
     return;
@@ -201,14 +226,22 @@ async function main() {
   let cachedToken = null;
   let tokenUntil = 0;
 
-  async function getAccessToken(fresh) {
-    if (!fresh && cachedToken && tokenUntil - Date.now() > 60_000) return cachedToken;
+  let renewing;
+  async function getAccessToken(fresh, previous) {
+    if (renewing) return renewing;
+    if (cachedToken && (!fresh || previous !== cachedToken) && tokenUntil - Date.now() > 60_000) return cachedToken;
+    cachedToken = null;
+    renewing = renewToken().finally(() => { renewing = null; });
+    return renewing;
+  }
+
+  async function renewToken() {
     const r = await hub.getToken(session.cliToken, { silent: !presenceOn });
     if (r.status === 401) {
-      clearSession(file);
+      if (loadSession(file)?.cliToken === session.cliToken) clearSession(file);
       return null;
     }
-    if (!r.ok || !r.data?.token) return null;
+    if (!r.ok || !r.data?.token) throw new Error('Could not get a chat token. Try again later.');
     cachedToken = r.data.token;
     tokenUntil = r.data.until || Date.now() + 240_000;
     if (r.data.cliToken && r.data.cliToken !== session.cliToken) {
@@ -231,8 +264,9 @@ async function main() {
   const prefFile = prefsPath();
   const prefs = loadPrefs(prefFile);
   const persistPrefs = () => savePrefs(prefs, prefFile);
-  if (args.includes('--notify')) prefs.notify = true;
-  if (args.includes('--log')) prefs.log = true;
+  let notify = args.includes('--notify') || prefs.notify;
+  let logging = args.includes('--log') || prefs.log;
+  const filterPath = path => path.trim().replace(/^~\//, () => homedir() + '/');
 
   const ALL_CMDS = [
     '/help', '/reply', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
@@ -277,11 +311,13 @@ async function main() {
     return [[], line];
   }
 
-  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${green(`~${session.handle}`)}> `, completer });
+  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: process.stdout.isTTY ? `${green(`~${session.handle}`)}> ` : '', completer });
 
   function writeLine(text) {
     if (process.stdout.isTTY) {
-      process.stdout.write('\r\x1b[2K');
+      const { rows } = rl.getCursorPos();
+      process.stdout.write('\r' + (rows ? `\x1b[${rows}A` : '') + '\x1b[0J');
+      rl.prevRows = 0;
       console.log(text);
       rl.prompt(true);
     } else {
@@ -300,7 +336,7 @@ async function main() {
   }
 
   const CONT_PREFIX = '      ';
-  const wrapWidth = () => Math.max(40, (process.stdout.columns || 80) - 8);
+  const wrapWidth = () => Math.max(4, (process.stdout.columns || 80) - CONT_PREFIX.length);
 
   function isForMe(m, handle) {
     if (handle === session.handle) return false;
@@ -315,25 +351,32 @@ async function main() {
     return false;
   }
 
+  function filterFor(m) {
+    return evaluate(prefs, { handle: authorOf(m).handle, text: m.text, id: m.id });
+  }
+
+  function visible(m) {
+    const f = filterFor(m);
+    return !f.filtered || f.mode !== 'hide';
+  }
+
   function formatBlock(m, { forceHeader = false, bypassFilter = false } = {}) {
     const n = numberOf(m.id);
     const { handle } = authorOf(m);
     seenHandles.add(handle);
     const ts = msOf(m.created_at);
-    const f = bypassFilter ? { filtered: false, mode: null, hideFiles: false } : evaluate(prefs, { handle, text: m.text, id: m.id });
+    const f = bypassFilter ? { filtered: false, mode: null, hideFiles: false } : filterFor(m);
     if (f.filtered && f.mode === 'hide') {
       return { text: null, media: [], n, filtered: true, ping: false };
     }
 
     const sameGroup = !forceHeader && !f.filtered && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
-    if (!forceHeader) {
-      lastSpeaker = f.filtered && f.mode === 'bible' ? null : handle;
-      lastSpeakerAt = ts;
-    }
+    lastSpeaker = forceHeader || (f.filtered && f.mode === 'bible') ? null : handle;
+    lastSpeakerAt = ts;
 
     const ping = !f.filtered && isForMe(m, handle);
     const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
-    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))}`;
+    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}`;
     let speaker = '';
     if (f.filtered && f.mode === 'bible') {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
@@ -369,7 +412,7 @@ async function main() {
     let replyTag = '';
     if (m.reply_to_id && !(f.filtered && f.mode === 'bible')) {
       const parent = chat.get(String(m.reply_to_id));
-      if (parent) {
+      if (parent && visible(parent)) {
         const ph = authorOf(parent).handle;
         replyTag = dim('↩ ') + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
       } else {
@@ -380,7 +423,8 @@ async function main() {
     const out = [];
     const paint = (s) => (f.filtered ? dim(s) : s);
     if (cleanBody) {
-      const wrapped = wrapText(cleanBody, wrapWidth());
+      const firstWidth = (process.stdout.columns || 80) - sanitize(firstPrefix + replyTag).length;
+      const wrapped = wrapText(cleanBody, Math.max(0, firstWidth), wrapWidth());
       for (let i = 0; i < wrapped.length; i++) {
         const isLast = i === wrapped.length - 1;
         const suffix = isLast ? (f.filtered ? dim(' (/peek)') : edited + (media.length ? '' : reacts)) : '';
@@ -411,6 +455,8 @@ async function main() {
     if (!media.length) return false;
     const img = media.find((x) => x.kind === 'image') || media[0];
     const r = await renderImage(img.thumb || img.url, { apiBase: API_URL, cols: Math.min(44, wrapWidth()), noColor: NO_COLOR });
+    const current = filterFor(m);
+    if (chat.get(m.id) !== m || current.filtered || current.hideFiles) return false;
     if (r.ok) writeLine(r.output);
     else writeLine(`${CONT_PREFIX}${dim(`preview #${n}: ${r.error}`)}`);
     return true;
@@ -424,9 +470,10 @@ async function main() {
     if (!r.ok || !r.data?.where) return;
     for (const h of handles) {
       const list = r.data.where[h];
-      if (Array.isArray(list) && list.length) tagsByHandle.set(h, list);
+      if (Array.isArray(list) && list.length) tagsByHandle.set(h, list.filter(tag => tag?.tag));
       else tagsByHandle.delete(h);
     }
+    return handles;
   }
 
   const chat = RChat.create({
@@ -436,42 +483,60 @@ async function main() {
   });
 
   let lastStatus = '';
-  chat.on('status', (s) => {
+  function showStatus(s) {
     if (s === lastStatus) return;
     lastStatus = s;
     if (s === 'signin') writeLine(yellow('Session expired. Restart 7cli to sign in again.'));
     else if (s) writeLine(yellow(s));
+  }
+  chat.on('signin', () => showStatus('signin'));
+  chat.on('status', showStatus);
+
+  let output = Promise.resolve();
+  let previews = Promise.resolve();
+  chat.on('add', (lines, older, initial) => {
+    output = output.then(() => printMessages(lines, older, initial))
+      .catch(() => writeLine(yellow('  Could not display or save a chat update.')));
   });
 
-  chat.on('add', async (lines, older) => {
+  async function printMessages(lines, older, initial) {
     const unknown = [];
     for (const m of lines) {
       const h = authorOf(m).handle;
       seenHandles.add(h);
       if (!askedHandles.has(h)) unknown.push(h);
     }
-    if (unknown.length) await refreshTags([...new Set(unknown)]);
+    if (initial) unknown.push(session.handle);
+    if (unknown.length) {
+      // Show fast badges inline. A slow tag lookup must not hold up the conversation.
+      await Promise.race([refreshTags([...new Set(unknown)]), new Promise(resolve => setTimeout(resolve, 250))]);
+    }
     if (older) {
       lastSpeaker = null;
       writeLine(dim('  ─── older messages ───'));
     }
     let avoidedDirty = false;
-    for (const m of lines) {
+    for (const line of lines) {
+      const m = chat.get(line.id);
+      if (!m) continue;
       const block = formatBlock(m);
       if (block.filtered) { noteAvoided(prefs); avoidedDirty = true; }
       if (block.text !== null) writeLine(block.text);
-      if (prefs.log && !older && !block.filtered) {
+      if (logging && !initial && !older && !block.filtered) {
         const { handle } = authorOf(m);
         const body = sanitize(m.text || '').replace(/\s+/g, ' ').trim();
-        const med = mediaOf(m, SITE_URL).map((x) => `[${x.kind} ${x.url}]`).join(' ');
+        const med = block.media.map((x) => `[${x.kind} ${x.url}]`).join(' ');
         appendLog(prefs.logPath || defaultLogPath(), `${new Date(msOf(m.created_at)).toISOString()} ~${handle}: ${[body, med].filter(Boolean).join(' ')}`);
       }
-      if (block.ping && !older) {
+      if (block.ping && !initial && !older) {
         if (prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
-        if (prefs.notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
+        if (notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
       }
-      if (autoImages && !older && block.media.length && !block.filtered) {
-        await previewMessageImages(m, block.n);
+      if (autoImages && !initial && !older && block.media.length && !block.filtered) {
+        previews = previews.then(() => {
+          const f = filterFor(m);
+          if (autoImages && chat.get(m.id) === m && !f.filtered && !f.hideFiles) return previewMessageImages(m, block.n);
+        }).catch(() => writeLine(dim('  Preview unavailable.')));
       }
     }
     if (avoidedDirty) persistPrefs();
@@ -479,7 +544,7 @@ async function main() {
       lastSpeaker = null;
       writeLine(dim('  ─── end older ───'));
     }
-  });
+  }
 
   chat.on('change', (m) => {
     const n = numById.get(m.id);
@@ -488,9 +553,18 @@ async function main() {
     if (block.text !== null) writeLine(dim(`  [updated #${n}]`) + '\n' + block.text);
   });
 
+  chat.on('drop', (id) => {
+    idByNum.delete(numById.get(id));
+    numById.delete(id);
+  });
+
   chat.on('remove', (id) => {
     const n = numById.get(id);
-    if (n) writeLine(dim(`  [deleted #${n}]`));
+    if (n) {
+      writeLine(dim(`  [deleted #${n}]`));
+      idByNum.delete(n);
+      numById.delete(id);
+    }
   });
 
   console.log('');
@@ -506,7 +580,6 @@ async function main() {
     });
   }
 
-  await refreshTags();
   chat.start();
   rl.prompt();
 
@@ -537,8 +610,9 @@ async function main() {
   process.on('SIGTERM', () => { void shutdown(0); });
   rl.on('close', () => { void shutdown(0); });
 
-  function resolveTarget(spec, pred = () => true) {
-    const all = chat.all();
+  function resolveTarget(spec, pred = visible) {
+    // A batch waiting for tags has not been displayed or numbered yet.
+    const all = chat.all().filter(m => numById.has(m.id));
     if (!spec) {
       for (let i = all.length - 1; i >= 0; i--) if (pred(all[i])) return all[i];
       return null;
@@ -546,7 +620,8 @@ async function main() {
     const clean = spec.trim();
     if (/^#?\d+$/.test(clean)) {
       const id = idByNum.get(parseInt(clean.replace(/^#/, ''), 10));
-      return id ? chat.get(id) : null;
+      const message = id && chat.get(id);
+      return message && pred(message) ? message : null;
     }
     const h = clean.replace(/^[@~]/, '').toLowerCase();
     for (let i = all.length - 1; i >= 0; i--) {
@@ -573,14 +648,15 @@ async function main() {
         '  /view [~user] | /open  Preview latest image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
         '  /find <text>           Search loaded messages',
-        '  /u <handle>            Show profile links and live tags',
+        '  /u <handle>            Show profile and game Join links',
         '  /poke <handle>         Poke someone on remilia.net',
         '  /friend | /accept <u>  Send or accept a friend request',
         '  /trophy [handle]       View BeetleGame trophy shelf (alias: /beetle)',
         '  /claim | /hunt         Claim Beetle | Beetle Hunt',
         '  /ubc | /junk | /cd     Claim UBC cheese | Junk Faucet | show cooldowns',
-        '  /older | /who          Load older messages | show live game tags',
+        '  /older | /who          Load older messages | show tags and Join links',
         '  /roll [max] | /flip | /shrug [text]',
+        '  //text                 Send a literal /text',
         '',
         bold('  Filters & Alerts:'),
         '  /mute <user|#n> [mode] Mute user (modes: hide|soft|milady|coal|bible)',
@@ -593,13 +669,14 @@ async function main() {
         '  /filter files [on|off] Hide attachments for muted users',
         '  /mute-files <user>     Permanently hide attachments for one user',
         '  /pause                 Pause or resume filtering',
-        '  /export [file] | /import <file>',
+        '  /export [--force] [file] | /import <file>',
         '  /alert add|del|list    Highlight & ping on alert words',
         '  /bell | /notify        Toggle terminal bell | desktop notifications',
         '  /log [on|off|path]     Log chat to a local file',
         '',
         bold('  Session:'),
         '  /presence [on|off]     Toggle live 7CLI tag and user count',
+        '  /rpc [on|off]          Toggle local Discord Rich Presence',
         '  /logout | /quit        Sign out | leave chat and clear 7CLI tag',
         '',
       ].join('\n'));
@@ -607,7 +684,7 @@ async function main() {
     }
     if (text === '/older') {
       const n = await chat.older();
-      if (!n) writeLine(dim('  No older messages.'));
+      if (n === 0) writeLine(dim('  No older messages.'));
       return;
     }
     const richMeta = (p) => {
@@ -621,19 +698,19 @@ async function main() {
       return bits.length ? dim(` · ${bits.join(' ')}`) : '';
     };
     if (text === '/who') {
-      await refreshTags();
-      const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
+      const handles = await refreshTags();
+      const active = (handles || []).filter(h => tagsByHandle.get(h)?.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => `${hexBadge(p.tag, p.colour, joinURL(p) || p.url)}${richMeta(p)}`).join(' ')}`).join('\n'));
+      else writeLine(active.map((h) => `  ${nameColor(h, h === session.handle)} ${tagsByHandle.get(h).map((p) => `${gameLinks(p)}${richMeta(p)}`).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
       presenceOn = text === '/presence on' ? true : text === '/presence off' ? false : !presenceOn;
+      const result = await (presenceOn ? hub.ping(session.cliToken) : hub.leave(session.cliToken));
+      if (!result.ok) { writeLine(yellow('  Could not confirm presence with 777.')); return; }
       if (presenceOn) {
-        await hub.ping(session.cliToken);
         writeLine(green('  Presence on (7CLI tag and live count active).'));
       } else {
-        await hub.leave(session.cliToken);
         writeLine(dim('  Presence off (7CLI tag hidden, not counted).'));
       }
       return;
@@ -667,9 +744,9 @@ async function main() {
     const findM = /^\/find\s+(.+)$/i.exec(text);
     if (findM) {
       const q = findM[1].trim().toLowerCase();
-      const hits = chat.all().filter((m) => String(m.text || '').toLowerCase().includes(q) || authorOf(m).handle.includes(q.replace(/^~/, ''))).slice(-20);
+      const hits = chat.all().filter(visible).filter((m) => String(m.text || '').toLowerCase().includes(q) || authorOf(m).handle.includes(q.replace(/^~/, ''))).slice(-20);
       if (!hits.length) writeLine(dim(`  No matches for "${findM[1].trim()}".`));
-      else for (const m of hits) { const b = formatBlock(m, { forceHeader: true, bypassFilter: true }); if (b.text) writeLine(b.text); }
+      else for (const m of hits) { const b = formatBlock(m, { forceHeader: true }); if (b.text) writeLine(b.text); }
       return;
     }
 
@@ -678,7 +755,7 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.map((p) => `${hexBadge(p.tag, p.colour, joinURL(p) || p.url)}${richMeta(p)}`).join(' ');
+      const badges = live.filter((p) => p?.tag).map((p) => `${gameLinks(p)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
       const joinUrl = live.map((p) => joinURL(p)).find(Boolean);
@@ -759,7 +836,8 @@ async function main() {
 
     const peekM = /^\/peek(?:\s+(\S+))?$/i.exec(text);
     if (peekM) {
-      const msg = resolveTarget(peekM[1], (m) => evaluate(prefs, { handle: authorOf(m).handle, text: m.text, id: m.id }).filtered || mediaOf(m, SITE_URL).length > 0);
+      const numbered = /^#?\d+$/.test(peekM[1]);
+      const msg = resolveTarget(peekM[1], (m) => numbered || filterFor(m).filtered || mediaOf(m, SITE_URL).length > 0);
       if (!msg) { writeLine(yellow('  No filtered message found.')); return; }
       const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
       if (b.text) writeLine(dim('  [peek] ') + b.text);
@@ -806,9 +884,12 @@ async function main() {
 
     const expM = /^\/export(?:\s+(.+))?$/i.exec(text);
     if (expM) {
-      const dest = (expM[1] || '7cli-filters.json').trim();
+      const force = /^--force(?:\s|$)/.test(expM[1] || '');
+      const dest = filterPath(expM[1]?.replace(/^--force(?:\s+|$)/, '') || '7cli-filters.json');
       try {
-        writeFileSync(dest, JSON.stringify(exportFilters(prefs), null, 2) + '\n', { mode: 0o600 });
+        const filters = exportFilters(prefs);
+        if (force) savePrefs(filters, dest);
+        else writeFileSync(dest, JSON.stringify(filters, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
         writeLine(green(`  Exported filters to ${dest}.`));
       } catch (e) { writeLine(red(`  Export failed: ${e.message}`)); }
       return;
@@ -817,9 +898,11 @@ async function main() {
     const impM = /^\/import\s+(.+)$/i.exec(text);
     if (impM) {
       try {
-        const raw = JSON.parse(readFileSync(impM[1].trim(), 'utf8'));
-        const added = importFilters(prefs, raw);
-        persistPrefs();
+        const raw = JSON.parse(readFileSync(filterPath(impM[1]), 'utf8'));
+        const candidate = { ...prefs };
+        const added = importFilters(candidate, raw);
+        savePrefs(candidate, prefFile);
+        Object.assign(prefs, candidate);
         writeLine(green(`  Imported ${added.users} user(s) and ${added.keywords} keyword(s).`));
       } catch (e) { writeLine(red(`  Import failed: ${e.message}`)); }
       return;
@@ -853,7 +936,7 @@ async function main() {
 
     const notifyM = /^\/notify(?:\s+(on|off))?$/i.exec(text);
     if (notifyM) {
-      prefs.notify = notifyM[1] ? notifyM[1].toLowerCase() === 'on' : !prefs.notify;
+      prefs.notify = notify = notifyM[1] ? notifyM[1].toLowerCase() === 'on' : !notify;
       persistPrefs();
       writeLine(green(`  Desktop notifications: ${prefs.notify ? 'on' : 'off'}.`));
       return;
@@ -862,11 +945,12 @@ async function main() {
     const logM = /^\/log(?:\s+(.+))?$/i.exec(text);
     if (logM) {
       const arg = (logM[1] || '').trim();
-      if (!arg) prefs.log = !prefs.log;
+      if (!arg) prefs.log = !logging;
       else if (arg.toLowerCase() === 'on') prefs.log = true;
       else if (arg.toLowerCase() === 'off') prefs.log = false;
       else { prefs.logPath = arg; prefs.log = true; }
       persistPrefs();
+      logging = prefs.log;
       const target = prefs.logPath || defaultLogPath();
       writeLine(prefs.log ? green(`  Chat log on (${target}).`) : dim('  Chat log off.'));
       return;
@@ -874,7 +958,7 @@ async function main() {
 
     const jumpM = /^\/(?:jump|j|show)(?:\s+(\S+))?$/i.exec(text);
     if (jumpM) {
-      const msg = resolveTarget(jumpM[1], (m) => !!m.reply_to_id) || resolveTarget(jumpM[1]);
+      const msg = resolveTarget(jumpM[1], (m) => visible(m) && !!m.reply_to_id) || resolveTarget(jumpM[1]);
       if (!msg) { writeLine(yellow('  No matching message found.')); return; }
       if (msg.reply_to_id) {
         let orig = chat.get(String(msg.reply_to_id));
@@ -882,15 +966,15 @@ async function main() {
           writeLine(dim('  Searching older messages...'));
           let tries = 5;
           while (!orig && chat.more && tries-- > 0) {
-            await chat.older();
+            if (!await chat.older()) break;
             orig = chat.get(String(msg.reply_to_id));
           }
         }
         if (!orig) { writeLine(dim('  Original message not found in recent history.')); return; }
-        const b = formatBlock(orig, { forceHeader: true, bypassFilter: true });
-        if (b.text) writeLine(dim('  [original] ') + b.text);
+        const b = formatBlock(orig, { forceHeader: true });
+        writeLine(b.text ? dim('  [original] ') + b.text : dim('  Original hidden by filters.'));
       } else {
-        const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
+        const b = formatBlock(msg, { forceHeader: true });
         if (b.text) writeLine(b.text);
       }
       return;
@@ -998,7 +1082,7 @@ async function main() {
 
     const view = /^\/(?:view|img)(?:\s+(\S+))?$/i.exec(text);
     if (view) {
-      const msg = resolveTarget(view[1], (m) => mediaOf(m, SITE_URL).length > 0);
+      const msg = resolveTarget(view[1], (m) => visible(m) && !filterFor(m).hideFiles && mediaOf(m, SITE_URL).length > 0);
       if (!msg) { writeLine(dim('  No image found.')); return; }
       await previewMessageImages(msg, numById.get(msg.id) || 0);
       return;
@@ -1006,7 +1090,7 @@ async function main() {
 
     const open = /^\/open(?:\s+(\S+))?$/i.exec(text);
     if (open) {
-      const msg = resolveTarget(open[1], (m) => !!firstUrlIn(m, SITE_URL));
+      const msg = resolveTarget(open[1], (m) => visible(m) && !filterFor(m).hideFiles && !!firstUrlIn(m, SITE_URL));
       const url = msg ? firstUrlIn(msg, SITE_URL) : null;
       if (!url) { writeLine(dim('  No image or link found.')); return; }
       openBrowser(url);
@@ -1014,12 +1098,16 @@ async function main() {
       return;
     }
 
+    if (/^\/r(?:eply)?\s+(?:[@~][a-z0-9_.-]+|#\d+)$/i.test(text)) {
+      writeLine(yellow('  Use /r [~user] <text>.'));
+      return;
+    }
     const rep = /^\/r(?:eply)?\s+(?:([@~][a-z0-9_.-]+|#\d+)\s+)?(.+)$/is.exec(text);
     if (rep) {
-      const target = resolveTarget(rep[1]);
+      const target = resolveTarget(rep[1], (m) => visible(m) && (rep[1] || authorOf(m).handle !== session.handle));
       if (!target) { writeLine(yellow('  No message to reply to.')); return; }
-      const res = await chat.send(rep[2], target.id, { handle: session.handle, display_name: session.name });
-      if (!res.ok) writeLine(red(`  Send failed (${res.status || 'network'}).`));
+      const res = await chat.send(rep[2], target.id);
+      if (!res.ok) writeLine(red(res.error || `  Send failed (${res.status || 'network'}).`));
       return;
     }
 
@@ -1027,7 +1115,7 @@ async function main() {
     if (rx) {
       const target = resolveTarget(rx[1]);
       if (!target) { writeLine(yellow('  No message to react to.')); return; }
-      const idx = parseInt(rx[2], 10);
+      const idx = /^[1-5]$/.test(rx[2]) ? Number(rx[2]) : 0;
       const emoji = idx >= 1 && idx <= EMOJI.length ? EMOJI[idx - 1] : rx[2];
       if (!EMOJI.includes(emoji)) { writeLine(yellow(`  Use 1-5 or one of: ${EMOJI.join(' ')}`)); return; }
       const already = !!(target.reactions || []).find((r) => r.emoji === emoji && r.mine);
@@ -1037,10 +1125,13 @@ async function main() {
       return;
     }
 
-    const res = await chat.send(text, null, { handle: session.handle, display_name: session.name });
-    if (!res.ok) writeLine(red(`  Send failed (${res.status || 'network'}).`));
+    const res = await chat.send(text);
+    if (!res.ok) writeLine(red(res.error || `  Send failed (${res.status || 'network'}).`));
     rl.prompt();
   });
 }
 
-void main();
+main().catch((error) => {
+  console.error(red(error.message));
+  process.exit(1);
+});

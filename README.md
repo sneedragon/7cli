@@ -1,4 +1,46 @@
-# 7cli
+# 7CLI
+
+[**Desktop**](#install-and-run) · [**iPhone Duo**](ios/README.md) · [Command guide](ios/README.md#command-guide) · [**Android**](android/README.md) · [Release notes](ios/RELEASES.md) · [Downloads](https://github.com/sneedragon/7cli/releases)
+
+Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `777-rpc` Discord Rich Presence, by [Sneed (~777)](https://github.com/sneedragon/7cli)) and native iPhone/Android (by ~dexedrne), all connected to [777.network](https://sevensevenseven.net) with the `7CLI` tag.
+
+## 7CLI on iPhone & Android
+
+```text
+~you> /help dice
+       /roll 6    →    rolls 4 (1-6)
+```
+
+Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a command on the left to see its syntax on the right. Try a coin toss or a die roll locally. **Insert** puts the command in the prompt. **Send** generates a fresh result and posts it in global chat when signed in.
+
+<img src="ios/screens/terminal-guide.png" width="100%" alt="7CLI on the unfolded Duo with the command index and a private terminal preview">
+
+| At the prompt | What happens |
+| --- | --- |
+| `/help saloon` | Find the game and see how to join a table |
+| `/who` | See recent speakers and available 777 Join links |
+| `/cd` | Check BeetleGame timers and inventory |
+| `/layer` | Play [Layer 777](ios/README.md#layer-777-and-chat) beside chat. Drag the divider or choose **… → Flex split** |
+| `/play` | Pick from 12 web games or star a favorite |
+| `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
+| `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
+
+[Download 0.1.10 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.10) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
+
+## Contribute from a terminal
+
+No iPhone or Mac needed to work on the desktop client, review command behavior or write tests. With Node 20 or newer, run these commands from a clone of this fork.
+
+```sh
+npm test
+node bin/7cli.mjs --no-presence
+```
+
+The tests use local fixtures. Running the client connects to live chat and prompts for sign-in. Public presence is off for the command above.
+
+For iPhone work, compare [the terminal commands](bin/7cli.mjs) with [the Swift command handler](ios/SevenDuo/Session.swift) and [its tests](ios/Tests/Contracts.swift). A short example with the command, expected output and whether it should post is useful even without Xcode. Send mobile changes to [this fork](https://github.com/dexedrne/7cli).
+
+## Original desktop client
 
 Terminal client for remilia.net global chat, built on [remilia-chat-kit](https://github.com/sneedragon/remilia-chat-kit) and connected to [777.network](https://sevensevenseven.net).
 
@@ -38,18 +80,22 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 
 ## Commands
 
+Each line has a local message number. Use it to target a specific line, for example `/r #12 good game` or `/react #12 5`. Unknown slash commands stay local. Type `//help` to send the text `/help`.
+
+The initial history loads without replaying alerts or writing old lines to the chat log. After a break the client fetches up to three extra pages. Use `/older` to keep reading back.
+
 | Command | What it does |
 | --- | --- |
-| `/r [~user] <text>` | Reply to the latest message or `~user`'s latest (`/reply` works too) |
+| `/r [~user] <text>` | Reply to the latest visible message from someone else or `~user`'s latest (`/reply` works too) |
 | `/j [~user]` | Show the original message of the latest reply (`/jump` works too) |
 | `/react [~user] <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
 | `/view [~user]` | Preview latest image inline in the terminal (`/img` works too) |
 | `/open [~user]` | Open latest image or link in your browser |
 | `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
-| `/who` | Show live game tags for recent chatters |
-| `/find <text>` | Search loaded messages |
-| `/u <handle>` | Show profile links and live tags |
+| `/who` | Show live game tags and available Join links for recent chatters |
+| `/find <text>` | Search loaded chat with filters applied |
+| `/u <handle>` | Show profile links, live tags and available Join links |
 | `/poke <handle>` | Poke someone on remilia.net |
 | `/friend <handle>` / `/accept <handle>` | Send or accept a friend request |
 | `/trophy [handle]` | View BeetleGame trophy shelf inline (`/beetle` works too) |
@@ -62,9 +108,10 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/peek <n>` | Show original unfiltered message `#n` |
 | `/muted` | List muted users, keywords, and coal avoided stats |
 | `/filter mode <mode>` | Set default filtering mode |
-| `/filter files [on\|off]` | Hide attachments for muted users (`/mute-files <user>` for permanent) |
+| `/filter files [on\|off]` | Hide attachments for muted users |
+| `/mute-files <user> [on\|off]` | Hide only that person’s attachments, even when filters are paused |
 | `/pause` | Pause or resume filtering |
-| `/export [file]` / `/import <file>` | Backup or import filter lists (supports remiNET mute exports) |
+| `/export [--force] [file]` / `/import <file>` | Back up or merge filters. Use `--force` to replace an existing backup. |
 | `/alert add\|del\|list` | Highlight and ping on alert words (`/bell`, `/notify`) |
 | `/log [on\|off\|path]` | Append chat lines to a local log file |
 | `/presence [on\|off]` | Toggle live 7CLI tag and presence reporting |
@@ -74,7 +121,11 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/logout` | Revoke the CLI session and delete the local file |
 | `/quit` | Leave chat and clear the 7CLI tag |
 
+Filter backups include mute modes, attachment settings, keywords and alerts. Importing merges the lists and restores the backup’s filter mode and attachment setting. You can also import a JSON list of handles or an object containing a `users` or `handles` list. A failed import leaves your settings intact.
+
 ## Flags and environment
+
+`--notify` and `--log` apply to the current session. Use the matching slash commands to save a preference.
 
 - `7cli --images` (or `SEVENCLI_IMAGES=1`) auto-previews incoming images inline (native pixels in Kitty/Ghostty/WezTerm, color ANSI via `chafa` or ImageMagick in other terminals).
 - `7cli --notify` turns on OS desktop notifications (`notify-send` / macOS `osascript`).

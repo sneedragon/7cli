@@ -11,6 +11,12 @@
     "7cli": "./bin/7cli.mjs",
     "777-rpc": "./bin/777-rpc.mjs"
   },
+  "files": [
+    "bin/",
+    "lib/",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "start": "node bin/7cli.mjs",
     "test": "node --test test/*.test.mjs"

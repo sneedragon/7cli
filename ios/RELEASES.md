@@ -1,0 +1,85 @@
+# 7CLI for iPhone 0.1.10 · Adjustable Layer split
+
+```text
+~you> /layer
+```
+
+Drag the colored grip to give Layer 777 more room or widen chat. Double-tap the grip to reset. With VoiceOver, swipe up or down on the grip to adjust the split by five percentage points.
+
+- **… → Flex split** puts the game above chat on a flat Duo. Each layout remembers its own divider position.
+- Half-fold the Duo and the split follows the hinge. If the keyboard covers the lower pane, both views fit above the fold on wide screens.
+- Tap the **keyboard-down** button to hide the keyboard and keep your draft. The Flex touch keypad can hide and come back too.
+
+[Download the unsigned 0.1.10 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.10) · [Split-screen guide](README.md#layer-777-and-chat)
+
+# 7CLI for iPhone 0.1.9 · Layer 777 and chat
+
+```text
+~you> /layer
+```
+
+On an unfolded Duo, play [Layer 777](https://remilia.sevensevenseven.net/) on the left and keep `/global` open on the right. The game fills its pane without Safari’s navigation bars. In Flex, chat sits below the game.
+
+- Tap the arrows in the chat header to expand the game. Tap the split icon to bring chat back.
+- Tap **×** to close Layer and return to your draft.
+- Sign in with RemiliaNET in the game if prompted. Layer uses a temporary session separate from Safari, so you may need to sign in again after quitting 7CLI.
+
+[Download the unsigned 0.1.9 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.9) · [Split-screen guide](README.md#layer-777-and-chat)
+
+# 7CLI for iPhone · 0.1.8 · Layer 777
+
+```text
+~you> /layer
+```
+
+Open [Layer 777](https://remilia.sevensevenseven.net/) full screen inside 7CLI. Sign in with RemiliaNET in the game if asked. Tap **Done** to return to the terminal.
+
+- Mid-reply? Tap **/layer** in the shortcut row to keep your draft and reply target.
+- Type `/play layer` or star Layer 777 under `/play` to keep it at the top of your web games.
+- Use `/help layer` to find the command again.
+
+Playing requires a live session and an internet connection. The shortcut opens the official game without passing your chat token or posting to chat.
+
+[Download the unsigned 0.1.8 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.8) · [Installation](README.md#install)
+
+# 7CLI for iPhone · 0.1.7 · Command Guide
+
+```text
+~you> /help flip
+```
+
+Try a coin flip without saying a word in chat. On the unfolded Duo, `/help` keeps the command index on the left and a working example on the right. Search for dice, a game name or a BeetleGame alias. **Insert** brings the command back to your prompt for editing. Sending a coin flip or dice roll generates a new result.
+
+The dark terminal is still the default. Type `/theme remilia` for silver panels, blue type and a star field across the title bar. The new pixel-art icon pairs the green prompt with a pink blossom.
+
+[Download the unsigned 0.1.7 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.7) · [Guide and unfolded screens](README.md#command-guide)
+
+# 7CLI for iPhone · 0.1.6 · After Hours
+
+```text
+~you> /draw
+       4♣   [ ↓ lower ]  [ ↑ higher ]
+```
+
+Chat’s quiet. You’ve got a four of clubs. What’s your call?
+
+**Seven Draw** deals from a shuffled deck right in 7CLI. Make seven correct calls before your second miss. Aces are high, ties cost nothing, and the trophy counts wins on this phone. Play offline with `/draw`. In Flex, your cards sit above the fold and the buttons below it.
+
+## Pick your next game
+
+- **One puzzle before bed** — `/daily` gives everyone the same Glowbug puzzle for the UTC day. Slide, collect every light and try to match par. `/glow` keeps 24 boards, hints and personal bests separate from your daily streak.
+- **Your regular spot** — open `/play` and tap the star beside a game. It moves to the top of the web list. Tap the star again to clear it.
+- **A friend has a code** — type `/play spidertag 4NHVM` with their code. SALOON, RadOps and RadZombies take codes too. Use `/who` to find Join links when a game shares them.
+- **Still deciding** — launch Bitcorn, Bitcorn Survivors, Retardio Survivors, Solscape Survivors, RadOps, SALOON, SPIDERTAG, RadZombies, RadPayne, RADTAP or SHITBOX in the in-app browser. Tap Done to come back to your draft.
+
+## Make the terminal yours
+
+Try `/theme amber` for an old monitor glow or `/theme oled` for black and electric green. Open `/theme` to preview all five palettes, pick a chat size and hide the clock beside each line.
+
+The desktop fork also shows available Join links in `/who` and `/u`. Games and themes in this update are for iPhone. Android is unchanged.
+
+## Before you play
+
+The iPhone build requires your own signing. Choose **Try offline preview** for the card game and puzzles without a 777 login. Web games require a live session and internet. They keep their own logins and saves. Opening a game does not send your chat token.
+
+Thanks to [Sneed (~777)](https://github.com/sneedragon/7cli) for the original terminal client. This is an independent mobile fork.

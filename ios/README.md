@@ -1,0 +1,179 @@
+# 7CLI on iPhone Duo
+
+A SwiftUI port of [Sneed’s 7CLI](https://github.com/sneedragon/7cli) for [RemiliaNET](https://www.remilia.net/) global chat. This is an independent fork. The [original client on 777](https://sevensevenseven.net/p/7cli) and its [MIT license](../LICENSE) stay with it.
+
+<p>
+  <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
+  <img src="screens/flat.png" width="33%" alt="Wide terminal with a row of slash commands">
+  <img src="screens/flex.png" width="33%" alt="Flex mode with a terminal keyboard below the fold">
+</p>
+
+These simulator previews use fictional chat and fixed viewport sizes. Tap **Try offline preview** to explore the same sample conversation. The preview never connects to chat or sends anything.
+
+## Install
+
+Open [SevenDuo.xcodeproj](SevenDuo.xcodeproj) in Xcode 27.2 or later. Choose the SevenDuo scheme and an iPhone simulator, then run. For your own phone, select your development team under Signing & Capabilities and choose the device. Use a unique bundle identifier if Xcode asks for one. The deployment target is iOS 18. Native fold detection needs iOS 27.1 or newer.
+
+The [mobile downloads](https://github.com/dexedrne/7cli/releases) list each preview by version. iPhone IPAs are unsigned and require your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
+
+## Fold the phone
+
+| Position | Behavior |
+| --- | --- |
+| Closed | The cover screen shows a single terminal and prompt. Tap the prompt for commands. |
+| Flat | Auto keeps chat full width in both landscape and portrait. Choose Book manually if you want the speaker list beside it. |
+| Flex | Chat stays above the horizontal fold. The lower pane has shortcuts and a touch keyboard with slash and tilde keys. Tap the text field for the system keyboard. |
+| Book | Chat runs on the left. Recent speakers, reactions and the prompt run on the right. |
+
+<img src="screens/book.png" width="80%" alt="Book layout with speakers, reactions and command prompt on the right">
+
+<img src="screens/landscape.png" width="100%" alt="Unfolded landscape terminal with a reply selected">
+
+On the Duo, message times use the space beneath the system status area. Hold a line for its time when the clock or camera is in the way. If there’s too little space for every shortcut, the ellipsis at the end of the command row shows the rest.
+
+Tap the **keyboard-down** button beside Send to hide the keyboard without sending your draft. In Flex, the keyboard button also hides and restores the touch keypad.
+
+**… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
+
+## Appearance
+
+Classic is the default dark terminal. Use `/theme remilia` for silver panels, cobalt prompts and a starry title bar. Enter `/theme` to compare Classic, Remilia, Sakura, Amber, Ice and OLED. Switch directly with `/theme amber` or another theme name. Choose compact, standard or large chat text and toggle timestamps. Settings stay on this device.
+
+<img src="screens/remilia-chat.png" width="100%" alt="Remilia theme with a silver chat window and cobalt prompt on an unfolded Duo">
+
+## Arcade
+
+[After Hours · 0.1.6 release notes](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.6)
+
+<p>
+  <img src="screens/arcade.png" width="32%" alt="OLED arcade with three offline games and web game stars">
+  <img src="screens/draw.png" width="32%" alt="A four of clubs in Seven Draw">
+  <img src="screens/daily.png" width="32%" alt="A Daily Glow puzzle with five lights to collect">
+</p>
+
+Tap the controller or enter `/play` to open the arcade. You can also use `/games`. Choosing a game from the toolbar keeps your unfinished reply in chat.
+
+- `/draw` opens Seven Draw. Guess whether the next card will be higher or lower. Aces are high. Ties cost nothing. Get seven hits before your second miss. Leaving ends the hand. Wins stay on the device.
+- `/glow` opens Glowbug, a solo puzzle you can also play from the BeetleGame cooldown panel or offline preview. Swipe or tap an arrow to slide until you hit a wall. Pick up every light. Par is the fewest moves possible. Hint highlights the first move of a shortest route from your current position. Tap the board number to switch puzzles or see your best scores.
+- `/daily` or `/play daily` opens Daily Glow. A new rotation or reflection of a Glowbug puzzle is available each day at 00:00 UTC. Finish on consecutive days to build your streak. Replaying improves your best without adding an extra day. Daily progress is saved separately from the regular boards.
+
+### Layer 777 and chat
+
+<img src="screens/layer-split.png" width="100%" alt="Layer 777 sign-in on the left and the global chat prompt on the right">
+
+*Simulator preview at the unfolded landscape size with sample chat.*
+
+Tap **/layer** or type `/layer` to play [Layer 777](https://remilia.sevensevenseven.net/). On the unfolded Duo, the game opens on the left and global chat stays on the right. On a narrow display the game fills the screen.
+
+- **Resize** by dragging the colored grip between the panes. Double-tap it to reset that split. VoiceOver users can swipe up or down on “Layer 777 size” to adjust it.
+- **Stack** the game above chat with **… → Flex split**. Turn it off to go back to side by side. Each layout remembers its own size. **… → Reset divider** resets both.
+- **Bend the Duo** and the split follows the hinge. The grip returns when you flatten the screen. If typing covers the lower pane, the game and chat share the space above the fold on wide displays.
+- **Hide the keyboard** with the keyboard-down button beside Send. Your message stays in the prompt.
+- Use the arrows in the chat header to expand the game. Tap the split icon to bring chat back without reloading the page.
+- Tap **×** to close the game. Your draft and selected reply stay in the terminal.
+- If the game asks, sign in with RemiliaNET. Layer has its own temporary web session, separate from Safari and your 7CLI login. You may need to sign in again after quitting 7CLI.
+- `/play layer`, `/layer777` and `/play layer777` open the same view.
+
+### Web games
+
+Star one web game to pin it at the top of the list. Other web games open in Safari inside 7CLI. Web games need a live session and internet.
+
+| Game | Command | Room code |
+| --- | --- | --- |
+| Layer 777 | `/play layer` | |
+| SALOON | `/play saloon` | Yes |
+| SPIDERTAG | `/play spidertag` | Yes |
+| RadZombies | `/play radzombies` | Yes |
+| RadOps | `/play radops` | Yes |
+| RadPayne | `/play radpayne` | |
+| RADTAP | `/play radtap` | |
+| SHITBOX | `/play shitbox` | |
+| Bitcorn | `/play bitcorn` | |
+| Bitcorn Survivors | `/play bitcornsurvivors` | |
+| Retardio Survivors | `/play retardio` | |
+| Solscape Survivors | `/play solscape` | |
+
+For a room, add the five-character code after the game name, as in `/play saloon 4NHVM`. Use your friend's actual code. The command opens the game's invite URL without posting to chat. Availability depends on the host.
+
+Glowbug saves your current board and personal bests on this device across accounts. Switching boards starts the selected board over. No moves or scores go to chat, 777 or BeetleGame. Web games handle their own sign-in and saves. 7CLI never appends a chat token or handle to a game link.
+
+## BeetleGame
+
+Open **… → BeetleGame** or tap `/cd` to see your level, XP, beetle count, inventory and live cooldown timers. Tap a ready action to run it once. Type a command and press Send for the same action. Game commands stay out of global chat. The offline preview uses sample numbers and disables actions.
+
+| Command | What it does |
+| --- | --- |
+| `/claim` | Catch a beetle |
+| `/hunt` | Run a Beetle Hunt and show what changed in your inventory |
+| `/ubc` or `/cheese` | Claim UBC cheese and show your streak when available |
+| `/junk` or `/faucet` | Use the Junk Faucet |
+| `/cd` or `/cooldowns` | Refresh cooldowns |
+| `/inv` or `/inventory` | Open the panel with your inventory below the timers |
+| `/trophy [~user]` or `/beetle [~user]` | Show a trophy shelf. Leave out the handle for your own shelf. |
+
+Hold a chat line and choose **Trophy shelf** to see that speaker’s shelf. If the preview is blocked, try the browser link. If your account lacks BeetleGame permission, sign out and sign back in to request access. After a connection failure, refresh the panel before trying an action again.
+
+## Command guide
+
+<img src="screens/guide.png" width="100%" alt="Unfolded 7CLI guide with the optional Remilia theme and a local coin flip preview">
+
+Tap your handle, choose **… → Command guide**, or send `/help` to open the guide on your phone. Search by command, game, emoji or topic. Try `/help dice`, `/help saloon` or `/help cheese`. This search stays separate from your chat search.
+
+On a wide display, select a command from the index to see the details beside it. Try `/help flip` or `/help dice` for a local preview. The preview stays on your phone. Sending the command draws a fresh result.
+
+**Open** takes you to a screen. **Insert** prepares the command. Edit the prompt and press Send to run it. Tapping a row never posts to chat or claims a reward.
+
+### What everyone sees
+
+| You type | Example result in global chat |
+| --- | --- |
+| `/flip` | `flips a coin: heads` or `flips a coin: tails` |
+| `/roll 6` | `rolls 4 (1-6)` |
+| `/shrug gg` | `gg ¯\_(ツ)_/¯` |
+| `//help` | `/help` as a normal message |
+
+The phone generates the coin toss and dice roll. Each side of the coin has a 50% chance. A plain `/roll` uses 1–100. The maximum is limited to 2–1,000,000.
+
+### Chat shortcuts
+
+Tap the magnifying glass or the `/find` shortcut to search by text or handle without changing your draft. Hold a match and choose **Show in chat** to read it in context. Use **Search older** to include an earlier page. While you read older messages, the down arrow counts new lines that match your search and mutes.
+
+Tap a message to reply. Hold to copy, react or mute the sender. The ellipsis menu also controls layout, public presence and sign-out.
+
+| Input | Result |
+| --- | --- |
+| `/play [game] [code]` or `/games` | Open the arcade, a game or a room |
+| `/draw` | Start Seven Draw |
+| `/glow` | Resume Glowbug |
+| `/layer` | Play Layer 777 alongside chat on wide screens |
+| `/daily` | Play today’s puzzle |
+| `/theme [name]` | Preview styles or set a theme |
+| `/help [topic]` | Open or search the command guide |
+| `/r [~name] text` or `/reply` | Reply to a selected line, the named user, or the last visible message from someone else |
+| `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
+| `/mute ~name` or `/unmute ~name` | Hide or restore a speaker on this phone. Open `/muted` to see and undo mutes. |
+| `//help` | Send the literal text `/help` |
+| `/find words` | Filter loaded messages. Run `/find` alone to clear. Without an explicit target, replies and reactions use matching messages. |
+| `/who` | Recent speakers with live 777 tags and Join links when available. You can also long-press a message to join. |
+| `/older` | Fetch the previous page when available |
+| `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
+| `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |
+| `/logout` | Confirm sign-out for this phone |
+
+If you tap a shortcut like `/roll`, `/flip` or `/react` while writing, the prompt keeps your draft in memory. Finish the command or tap **Return to draft** to get it back. Closing the app completely can discard unsent text.
+
+Mutes are stored locally per account. If sign-in expires, signing back into the same account restores the unsent draft and reply while the app stays open. After a break, chat checks up to three extra pages for missed messages. Use `/older` for earlier pages.
+
+Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. File uploads and background notifications are outside this build.
+
+## Verify on a Mac
+
+Run in this directory with the Xcode toolchain selected.
+
+```sh
+swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.swift SevenDuo/Beetle.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
+/tmp/7cli-check
+xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
+```
+
+The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-guide`, `-draw`, `-glow`, `-daily`, `-styles` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.

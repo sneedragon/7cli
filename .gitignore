@@ -1,2 +1,13 @@
 node_modules/
 .DS_Store
+
+# Xcode local state
+xcuserdata/
+DerivedData/
+*.xcuserstate
+ios/build/
+
+# Android local builds
+android/build/
+*.jks
+*.keystore
