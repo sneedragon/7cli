@@ -1,31 +1,31 @@
 # 7CLI
 
-[**Desktop**](#install-and-run) · [**iPhone Duo**](ios/README.md) · [Command guide](ios/README.md#command-guide) · [**Android**](android/README.md) · [Release notes](ios/RELEASES.md) · [Downloads](https://github.com/sneedragon/7cli/releases)
+[**Desktop**](#install-and-run) · [**iPhone Duo**](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/README.md) · [Command guide](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/README.md#command-guide) · [**Android**](android/README.md) · [Release notes](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/RELEASES.md) · [Downloads](https://github.com/sneedragon/7cli/releases)
 
 Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `777-rpc` Discord Rich Presence, by [Sneed (~777)](https://github.com/sneedragon/7cli)) and native iPhone/Android (by ~dexedrne), all connected to [777.network](https://sevensevenseven.net) with the `7CLI` tag.
 
 ## 7CLI on iPhone & Android
 
+### iPhone 0.1.11
+
+[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.11) · [Build in Xcode](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/README.md#install) · [Command guide](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/README.md#command-guide)
+
+The IPA requires your own signing credentials. Open **Try offline preview** and type `/help` to explore the terminal without signing in.
+
 ```text
-~you> /help dice
-       /roll 6    →    rolls 4 (1-6)
+~you> /layer
 ```
 
-Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a command on the left to see its syntax on the right. Try a coin toss or a die roll locally. **Insert** puts the command in the prompt. **Send** generates a fresh result and posts it in global chat when signed in.
-
-<img src="ios/screens/terminal-guide.png" width="100%" alt="7CLI on the unfolded Duo with the command index and a private terminal preview">
+Play [Layer 777](https://github.com/sneedragon/7cli/blob/mobile-v0.1.11/ios/README.md#layer-777-and-chat) beside global chat. Drag the divider, switch sides or turn on **… → Gamepad** for movement and tools. Tap **×** to hide chat and keep playing. Tap the bubble to bring chat back.
 
 | At the prompt | What happens |
 | --- | --- |
-| `/help saloon` | Find the game and see how to join a table |
-| `/who` | See recent speakers and available 777 Join links |
-| `/cd` | Check BeetleGame timers and inventory |
-| `/layer` | Play [Layer 777](ios/README.md#layer-777-and-chat) beside chat. Drag the divider or choose **… → Flex split** |
-| `/play` | Pick from 12 web games or star a favorite |
-| `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
+| `/who` | See what people are playing, open seats and time in game. Tap **[join]** to enter a room. |
+| `/cd` | Check BeetleGame timers and inventory. |
+| `/play` | Pick a web game or star a favorite. |
+| `/help saloon` | Find the game and see how to join a table. |
+| `/draw`, `/daily`, `/glow` | Play Seven Draw, Daily Glow or Glowbug offline. |
 | `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
-
-[Download 0.1.10 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.10) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
 
 ## Contribute from a terminal
 
