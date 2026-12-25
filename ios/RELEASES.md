@@ -1,3 +1,40 @@
+# 7CLI for iPhone and iPad · 0.1.11 build 24
+
+```text
+~you> /play
+```
+
+Go straight from the terminal to Layer 777. Type `/play` or tap the controller. The beetle next to it opens claims, cooldowns and inventory. Both buttons keep your draft and reply intact.
+
+- **Find a reply.** Type `/mentions` or tap the **@** badge. Pick a message to jump to that spot in chat, even if you had a search open.
+- **Keep the radio going.** In Layer, turn on **… → Play settings → Mix with alerts** to hear notification sounds alongside the radio. This setting starts off. When enabled, it respects Silent Mode.
+- **Hold to move.** Long presses on Layer’s controls no longer select nearby labels. You can still select text in chat.
+- **Browse the arcade.** Use `/games` for the full list and favorites. Named games and room codes still work, including `/play saloon 4NHVM` with your own code.
+
+This build supports iPhone and iPad on iOS or iPadOS 18 or later. Native fold detection requires iOS 27.1 or later.
+
+[Download and signing instructions](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.11-build.24) · [Command guide](README.md#command-guide)
+
+# 7CLI for iPhone 0.1.11 · Layer 777 and /global
+
+```text
+~you> /layer
+```
+
+On an unfolded Duo, choose **… → Game first · 75%** to give Layer most of the screen. Drag the divider to fine-tune it, swap sides, or float chat over the game. Tap **×** to hide chat and keep playing. Tap the bubble to bring chat back. Leaving the game requires confirmation under **Close Layer 777**.
+
+- Keep your thumb off the map. **… → Gamepad** puts an eight-way pad, **[use]**, **[bag]** and **[map]** above the chat prompt. The controls slide out of the way when you type.
+- Open `/who` to see [who’s playing](README.md#whos-playing), what they’re doing, how long they’ve played and how many seats are open. Joinable rooms appear first. Pull down to refresh or tap **[join]** to jump in.
+- Swipe right on a message to reply. Tap **@** to catch up on mentions and replies. You can turn off mention haptics in **Play settings**.
+- Save up to eight quick replies. **Tapping ↵ posts immediately to global chat** and keeps your draft.
+- Check BeetleGame cooldowns while playing. **Screenshot mode** hides the chat controls until you take a screenshot, tap the screen or wait 15 seconds.
+- Each fold position remembers its layout. Opening the keyboard moves chat clear of the hinge while the game keeps its size.
+- Layer now remembers its login across launches while the session is valid. Signing out of 7CLI clears the Layer login too. Public presence stays off by default and remembers your choice per account.
+
+This update also fixes extra spaces in slash commands, stale messages after a full history refresh and expired sign-ins during interrupted requests.
+
+[Layer controls](README.md#layer-777-and-chat) · [Build on a Mac](README.md#install)
+
 # 7CLI for iPhone 0.1.10 · Adjustable Layer split
 
 ```text

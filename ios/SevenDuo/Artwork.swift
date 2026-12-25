@@ -211,7 +211,7 @@ struct LoginScreen: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("[global] ").foregroundStyle(ink.accent) + Text("remilia.net")
                     Text("[auth]   ").foregroundStyle(ink.link) + Text("777.network")
-                    Text("[tag]    ").foregroundStyle(ink.alert) + Text("off · /presence on")
+                    Text("[tag]    ").foregroundStyle(ink.alert) + Text("/presence on|off")
                 }.font(.system(.subheadline, design: .monospaced))
                 Text("~guest> ▉").foregroundStyle(ink.accent)
             }.padding(23)

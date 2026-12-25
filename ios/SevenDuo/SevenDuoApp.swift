@@ -44,6 +44,7 @@ import SafariServices
                 }
                 .ignoresSafeArea(.container, edges: session.layerOpen ? .all : .horizontal)
             }
+            .ignoresSafeArea(.keyboard, edges: session.layerOpen ? .bottom : [])
             .font(.system(.body, design: .monospaced))
             .foregroundStyle(ink.text)
             .tint(ink.accent)

@@ -43,7 +43,7 @@ struct ArcadeView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack {
-                        Label("7CLI /play", systemImage: "gamecontroller.fill").bold().foregroundStyle(ink.accent)
+                        Label("7CLI /games", systemImage: "gamecontroller.fill").bold().foregroundStyle(ink.accent)
                         Spacer()
                         Button("Done") { dismiss() }.frame(minHeight: 48)
                     }.padding(.horizontal).background(ink.bar)
