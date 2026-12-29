@@ -93,7 +93,10 @@ The initial history loads without replaying alerts or writing old lines to the c
 | Command | What it does |
 | --- | --- |
 | `/r [~user] <text>` | Reply to the latest visible message from someone else or `~user`'s latest (`/reply` works too) |
+| `/thread [~user\|#n]` | Show the full reply chain around a message (`/t` works too) |
 | `/j [~user]` | Show the original message of the latest reply (`/jump` works too) |
+| `/time [24h\|sec\|12h\|rel]` | Set timestamp format (dates prefix automatically on older days) |
+| `/names [handle\|name\|both]` | Set author display style |
 | `/react [~user] <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
 | `/view [~user]` | Preview latest image inline in the terminal (`/img` works too) |
 | `/open [~user]` | Open latest image or link in your browser |

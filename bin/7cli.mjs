@@ -10,6 +10,9 @@ import { browserCommand, firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, defaultLogPath, sendNotify } from '../lib/extras.mjs';
 import { DEFAULT_CLIENT_ID, DiscordBridge } from '../lib/discord-rpc.mjs';
+import { formatAuthorLabel, formatTimestamp, NAME_FORMATS, TIME_FORMATS } from '../lib/format.mjs';
+import { buildThread } from '../lib/thread.mjs';
+import { createDemoEnv } from '../lib/demo.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -171,9 +174,10 @@ async function main() {
     console.log([
       `7cli v${VERSION} — terminal client for remilia.net global chat (777.network)`,
       '',
-      'Usage: 7cli [--images] [--notify] [--log] [--rpc] [--rpc-id <id>] [--no-presence] [--update] [--logout] [--help]',
+      'Usage: 7cli [--demo] [--images] [--notify] [--log] [--rpc] [--rpc-id <id>] [--no-presence] [--update] [--logout] [--help]',
       '',
       'Options:',
+      '  --demo            Run offline against a synthetic local chat (no login, no disk writes)',
       '  --images          Auto-preview incoming images inline in the terminal',
       '  --notify          Desktop notifications on mentions, replies, and alert words',
       '  --log             Append chat lines to ~/.local/share/7cli/chat.log',
@@ -186,6 +190,7 @@ async function main() {
       'Environment:',
       '  HUB_URL               Hub origin (default: https://sevensevenseven.net)',
       '  REMILIA_API           Chat API base (default: https://www.remilia.net/api/v1)',
+      '  REMILIA_ACCESS_TOKEN  Use a RemiliaNET API v1 Bearer token directly (skips hub login)',
       '  SEVENCLI_SESSION      Path to session file',
       '  SEVENCLI_PREFS        Path to prefs/filters file',
       '  SEVENCLI_LOG          Path to chat log file',
@@ -206,11 +211,17 @@ async function main() {
     return;
   }
 
-  let presenceOn = !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
+  const demoMode = args.includes('--demo');
+  const envToken = !demoMode ? String(process.env.REMILIA_ACCESS_TOKEN || '').trim() : '';
+  const demo = demoMode ? createDemoEnv() : null;
+  const fetcher = demo ? demo.fetch : globalThis.fetch;
+  const activeHub = demo ? new HubClient({ url: HUB_URL, fetch: fetcher }) : hub;
+
+  let presenceOn = !demoMode && !envToken && !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
   let autoImages = args.includes('--images') || process.env.SEVENCLI_IMAGES === '1';
   const rpcIdIdx = args.indexOf('--rpc-id');
   const rpcClientId = (rpcIdIdx >= 0 && args[rpcIdIdx + 1]) || process.env.DISCORD_CLIENT_ID || DEFAULT_CLIENT_ID;
-  let rpcOn = args.includes('--rpc') || process.env.SEVENCLI_RPC === '1';
+  let rpcOn = !demoMode && (args.includes('--rpc') || process.env.SEVENCLI_RPC === '1');
 
   if (args.includes('--logout')) {
     const s = loadSession(file);
@@ -220,14 +231,33 @@ async function main() {
     return;
   }
 
-  let session = loadSession(file);
-  if (!session) session = await loginFlow(hub, file);
+  let session;
+  if (demo) {
+    session = demo.session;
+  } else if (envToken) {
+    const meRes = await fetcher(`${API_URL.replace(/\/$/, '')}/me`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${envToken}`, 'User-Agent': '7cli/0.1' },
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (!meRes || !meRes.ok) {
+      console.error(red(`REMILIA_ACCESS_TOKEN rejected (${meRes ? meRes.status : 'no connection'}).`));
+      process.exit(1);
+    }
+    const meData = await meRes.json().catch(() => ({}));
+    const h = String(meData?.user?.username || meData?.handle || 'me').toLowerCase();
+    const n = String(meData?.user?.displayName || meData?.display_name || h);
+    session = { cliToken: '', handle: h, name: n };
+  } else {
+    session = loadSession(file);
+    if (!session) session = await loginFlow(activeHub, file);
+  }
 
-  let cachedToken = null;
-  let tokenUntil = 0;
+  let cachedToken = envToken || null;
+  let tokenUntil = envToken ? Number.MAX_SAFE_INTEGER : 0;
 
   let renewing;
   async function getAccessToken(fresh, previous) {
+    if (envToken) return envToken;
     if (renewing) return renewing;
     if (cachedToken && (!fresh || previous !== cachedToken) && tokenUntil - Date.now() > 60_000) return cachedToken;
     cachedToken = null;
@@ -236,15 +266,16 @@ async function main() {
   }
 
   async function renewToken() {
-    const r = await hub.getToken(session.cliToken, { silent: !presenceOn });
+    if (envToken) return envToken;
+    const r = await activeHub.getToken(session.cliToken, { silent: !presenceOn });
     if (r.status === 401) {
-      if (loadSession(file)?.cliToken === session.cliToken) clearSession(file);
+      if (!demoMode && loadSession(file)?.cliToken === session.cliToken) clearSession(file);
       return null;
     }
     if (!r.ok || !r.data?.token) throw new Error('Could not get a chat token. Try again later.');
     cachedToken = r.data.token;
     tokenUntil = r.data.until || Date.now() + 240_000;
-    if (r.data.cliToken && r.data.cliToken !== session.cliToken) {
+    if (!demoMode && r.data.cliToken && r.data.cliToken !== session.cliToken) {
       session = { ...session, cliToken: r.data.cliToken };
       saveSession(session, file);
     }
@@ -254,7 +285,7 @@ async function main() {
   const initial = await getAccessToken(true);
   if (!initial) {
     console.log(yellow('Saved sign-in expired. Signing in again...'));
-    session = await loginFlow(hub, file);
+    session = await loginFlow(activeHub, file);
     if (!(await getAccessToken(true))) {
       console.error(red('Could not get a chat token. Try again later.'));
       process.exit(1);
@@ -262,14 +293,17 @@ async function main() {
   }
 
   const prefFile = prefsPath();
-  const prefs = loadPrefs(prefFile);
-  const persistPrefs = () => savePrefs(prefs, prefFile);
+  const prefs = demoMode
+    ? { mode: 'soft', paused: false, hideFiles: false, bell: false, notify: false, log: false, logPath: null, timeFormat: '24h', nameFormat: 'handle', lastUpdateCheck: Date.now(), muted: Object.create(null), keywords: [], alerts: [], avoided: { total: 0, stamps: [] } }
+    : loadPrefs(prefFile);
+  const persistPrefs = () => { if (!demoMode) savePrefs(prefs, prefFile); };
   let notify = args.includes('--notify') || prefs.notify;
   let logging = args.includes('--log') || prefs.log;
   const filterPath = path => path.trim().replace(/^~\//, () => homedir() + '/');
 
   const ALL_CMDS = [
-    '/help', '/reply', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
+    '/help', '/reply', '/thread', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
+    '/time', '/names',
     '/find', '/u', '/poke', '/friend', '/accept', '/trophy', '/beetle',
     '/claim', '/hunt', '/ubc', '/cheese', '/junk', '/faucet', '/cd', '/cooldowns',
     '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
@@ -376,7 +410,8 @@ async function main() {
 
     const ping = !f.filtered && isForMe(m, handle);
     const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
-    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}`;
+    const tsLabel = formatTimestamp(ts, prefs.timeFormat);
+    const head = `${ping ? yellow(tsLabel) : dim(tsLabel)} ${dim(`#${n}`.padEnd(4))}`;
     let speaker = '';
     if (f.filtered && f.mode === 'bible') {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
@@ -389,7 +424,13 @@ async function main() {
         ? hexBadge(first.tag, first.colour, joinURL(first) || first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
         : ' '.repeat(TAG_SLOT);
       const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, joinURL(p) || p.url)).join(' ') : '';
-      speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}${extra}:`;
+      const displayLabel = formatAuthorLabel(authorOf(m), prefs.nameFormat);
+      const styledLabel = f.filtered && f.mode === 'soft'
+        ? dim(displayLabel)
+        : prefs.nameFormat === 'handle'
+          ? nameColor(handle, handle === session.handle)
+          : osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(handle)}`, handle === session.handle ? bold(green(displayLabel)) : bold(cyan(displayLabel)), NO_COLOR);
+      speaker = ` ${badge} ${styledLabel}${extra}:`;
     } else {
       speaker = ` ${' '.repeat(TAG_SLOT)}`;
     }
@@ -466,7 +507,7 @@ async function main() {
     const handles = (onlyHandles && onlyHandles.length ? onlyHandles : [...seenHandles]).slice(-100);
     if (!handles.length) return;
     for (const h of handles) askedHandles.add(h);
-    const r = await hub.where(handles);
+    const r = await activeHub.where(handles);
     if (!r.ok || !r.data?.where) return;
     for (const h of handles) {
       const list = r.data.where[h];
@@ -480,6 +521,7 @@ async function main() {
     api: API_URL,
     userAgent: '7cli/0.1',
     token: getAccessToken,
+    fetch: fetcher,
   });
 
   let lastStatus = '';
@@ -568,11 +610,11 @@ async function main() {
   });
 
   console.log('');
-  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b', `${HUB_URL.replace(/\/$/, '')}/p/7cli`) : dim('[presence off]')}  ${dim(`v${VERSION} · remilia.net global chat`)}`);
-  console.log(`  ${dim(`Signed in as ~${session.handle} · /help for commands · /quit to leave`)}`);
+  console.log(`  ${bold('7CLI')} ${demoMode ? yellow('[DEMO]') : presenceOn ? hexBadge('7CLI', '#3f9c4b', `${HUB_URL.replace(/\/$/, '')}/p/7cli`) : dim('[presence off]')}  ${dim(`v${VERSION} · remilia.net global chat`)}`);
+  console.log(`  ${dim(demoMode ? 'Offline demo mode (no login, no network, no disk writes) · /help for commands · /quit to leave' : `Signed in as ~${session.handle} · /help for commands · /quit to leave`)}`);
   console.log('');
 
-  if (Date.now() - prefs.lastUpdateCheck > 24 * 3600_000) {
+  if (!demoMode && Date.now() - prefs.lastUpdateCheck > 24 * 3600_000) {
     prefs.lastUpdateCheck = Date.now();
     persistPrefs();
     void checkUpdate(VERSION).then((r) => {
@@ -583,7 +625,7 @@ async function main() {
   chat.start();
   rl.prompt();
 
-  const pingTimer = setInterval(() => { if (presenceOn) void hub.ping(session.cliToken); }, 60_000);
+  const pingTimer = setInterval(() => { if (presenceOn) void activeHub.ping(session.cliToken); }, 60_000);
   const tagTimer = setInterval(() => { void refreshTags(); }, 45_000);
   const rpc = new DiscordBridge({
     handle: session.handle,
@@ -602,7 +644,7 @@ async function main() {
     rpc.stop();
     chat.stop();
     rl.close();
-    if (presenceOn) await hub.leave(session.cliToken).catch(() => {});
+    if (presenceOn) await activeHub.leave(session.cliToken).catch(() => {});
     process.exit(code);
   }
 
@@ -643,7 +685,10 @@ async function main() {
         '',
         bold('  Chat:'),
         '  /r [~user] <text>      Reply to latest message or ~user (alias: /reply)',
+        '  /thread [~user|#n]     Show full reply chain (alias: /t)',
         '  /j [~user]             Show original message of latest reply (alias: /jump)',
+        '  /time [24h|sec|12h|rel]  Set timestamp format',
+        '  /names [handle|name|both] Set author label style',
         `  /react [~user] <1-5>   Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
         '  /view [~user] | /open  Preview latest image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
@@ -687,6 +732,45 @@ async function main() {
       if (n === 0) writeLine(dim('  No older messages.'));
       return;
     }
+    const timeCmd = /^\/time(?:\s+(\S+))?$/i.exec(text);
+    if (timeCmd) {
+      const fmt = timeCmd[1]?.toLowerCase();
+      if (!fmt) { writeLine(dim(`  Time format: ${prefs.timeFormat} (${TIME_FORMATS.join('|')})`)); return; }
+      if (!TIME_FORMATS.includes(fmt)) { writeLine(yellow(`  Use: /time ${TIME_FORMATS.join('|')}`)); return; }
+      prefs.timeFormat = fmt;
+      persistPrefs();
+      writeLine(green(`  Time format set to ${fmt}.`));
+      return;
+    }
+    const namesCmd = /^\/names(?:\s+(\S+))?$/i.exec(text);
+    if (namesCmd) {
+      const fmt = namesCmd[1]?.toLowerCase();
+      if (!fmt) { writeLine(dim(`  Author format: ${prefs.nameFormat} (${NAME_FORMATS.join('|')})`)); return; }
+      if (!NAME_FORMATS.includes(fmt)) { writeLine(yellow(`  Use: /names ${NAME_FORMATS.join('|')}`)); return; }
+      prefs.nameFormat = fmt;
+      persistPrefs();
+      writeLine(green(`  Author format set to ${fmt}.`));
+      return;
+    }
+    const threadCmd = /^\/(?:thread|t)(?:\s+(\S+))?$/i.exec(text);
+    if (threadCmd) {
+      const target = resolveTarget(threadCmd[1]);
+      if (!target) { writeLine(dim('  No message found.')); return; }
+      const chain = buildThread(chat.all(), target.id);
+      if (!chain.length) { writeLine(dim('  No thread found.')); return; }
+      writeLine(dim(`  ─── thread #${numById.get(target.id) || '?'} ───`));
+      for (const item of chain) {
+        if (item.kind === 'missing') { writeLine(dim('  ↑ (earlier parent not loaded)')); continue; }
+        const m = item.msg;
+        const mark = item.kind === 'ancestor' ? dim('  ↑ ') : item.kind === 'focus' ? bold(cyan('  ● ')) : dim('  ↳ ');
+        const num = numById.get(m.id) ? dim(`#${numById.get(m.id)} `) : '';
+        const who = formatAuthorLabel(authorOf(m), prefs.nameFormat);
+        const tsStr = dim(formatTimestamp(msOf(m.created_at), prefs.timeFormat));
+        const body = sanitize(m.text || '').replace(/\s+/g, ' ').trim();
+        writeLine(`${mark}${tsStr} ${num}${bold(who)}: ${body}`);
+      }
+      return;
+    }
     const richMeta = (p) => {
       const bits = [];
       if (p.doing) bits.push(sanitize(p.doing).replace(/\s+/g, ' ').trim());
@@ -706,7 +790,7 @@ async function main() {
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
       presenceOn = text === '/presence on' ? true : text === '/presence off' ? false : !presenceOn;
-      const result = await (presenceOn ? hub.ping(session.cliToken) : hub.leave(session.cliToken));
+      const result = await (presenceOn ? activeHub.ping(session.cliToken) : activeHub.leave(session.cliToken));
       if (!result.ok) { writeLine(yellow('  Could not confirm presence with 777.')); return; }
       if (presenceOn) {
         writeLine(green('  Presence on (7CLI tag and live count active).'));
@@ -733,7 +817,7 @@ async function main() {
       return;
     }
     if (text === '/logout') {
-      await hub.logout(session.cliToken);
+      await activeHub.logout(session.cliToken);
       clearSession(file);
       writeLine('  Signed out.');
       await shutdown(0);
@@ -753,7 +837,7 @@ async function main() {
     const uM = /^\/u\s+~?([a-z0-9_.-]+)$/i.exec(text);
     if (uM) {
       const h = uM[1].toLowerCase();
-      const r = await hub.where([h]);
+      const r = await activeHub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
       const badges = live.filter((p) => p?.tag).map((p) => `${gameLinks(p)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
@@ -1121,7 +1205,7 @@ async function main() {
       const already = !!(target.reactions || []).find((r) => r.emoji === emoji && r.mine);
       const res = await chat.react(target.id, emoji, !already);
       if (!res.ok) writeLine(red(`  Reaction failed (${res.status || 'network'}).`));
-      else if (presenceOn) void hub.react(session.cliToken, target.id, emoji, !already);
+      else if (presenceOn) void activeHub.react(session.cliToken, target.id, emoji, !already);
       return;
     }
 
