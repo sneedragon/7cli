@@ -14,6 +14,18 @@ These simulator previews use fictional chat and fixed viewport sizes. Tap **Try 
 
 ## Install
 
+### AltStore Classic
+
+On iOS or iPadOS 18 or later, open **Sources** in [AltStore Classic](https://altstore.io/), tap **+** and paste this source URL.
+
+```text
+https://raw.githubusercontent.com/sneedragon/7cli/main/ios/altstore.json
+```
+
+Review the source, tap **Add**, then select **7CLI** to install. Keep the source added to see future releases.
+
+### Xcode
+
 Open [SevenDuo.xcodeproj](SevenDuo.xcodeproj) in Xcode 27.2 or later. Choose the SevenDuo scheme and an iPhone or iPad simulator, then run. For your own iPhone or iPad, select your development team under Signing & Capabilities and choose the device. Use a unique bundle identifier if Xcode asks for one. The deployment target is iOS 18. Native fold detection needs iOS 27.1 or newer.
 
 Check [7CLI releases](https://github.com/sneedragon/7cli/releases) for downloads. [Earlier mobile previews](https://github.com/dexedrne/7cli/releases) through 0.1.10 are still available. An unsigned IPA requires your own signing.

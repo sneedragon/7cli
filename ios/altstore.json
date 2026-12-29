@@ -1,0 +1,32 @@
+{
+  "name": "7CLI",
+  "website": "https://github.com/sneedragon/7cli",
+  "apps": [
+    {
+      "name": "7CLI",
+      "bundleIdentifier": "quest.dexedrne.sevenduo",
+      "developerName": "dexedrne & Sneed",
+      "subtitle": "RemiliaNET chat and Layer 777",
+      "localizedDescription": "Chat in a terminal on iPhone or iPad. Type /play to open Layer 777 beside chat, /bba for BeetleBoy Advance or /games to browse the arcade. Try the offline preview before signing in.",
+      "iconURL": "https://raw.githubusercontent.com/sneedragon/7cli/mobile-v0.1.12/ios/SevenDuo/Assets.xcassets/AppIcon.appiconset/Icon.png",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "0.1.12",
+          "buildVersion": "41",
+          "date": "2026-12-29T06:19:30Z",
+          "localizedDescription": "Keep moved controls clear of docked chat, open photos and clips over the game, and check battery and heat from the chat bubble.",
+          "downloadURL": "https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa",
+          "size": 939474,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSPhotoLibraryAddUsageDescription": "Save images you choose in 7CLI to your photo library."
+        }
+      }
+    }
+  ]
+}

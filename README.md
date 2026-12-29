@@ -8,9 +8,9 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ### iPhone and iPad · 0.1.12 build 41
 
-[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.12) · [Build in Xcode](ios/README.md#install) · [Command guide](ios/README.md#command-guide)
+[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.12) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
 
-Sign the IPA with your own credentials. To explore the terminal without signing in, open **Try offline preview** and type `/help`.
+[Install with AltStore Classic](ios/README.md#altstore-classic) or sign the IPA yourself. To explore the terminal without signing in, open **Try offline preview** and type `/help`.
 
 ```text
 ~you> /play
