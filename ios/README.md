@@ -2,7 +2,7 @@
 
 The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), part of the [7CLI repository](../README.md). Chat on [RemiliaNET](https://www.remilia.net/) and play Layer 777 on the same screen.
 
-[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [What’s new in build 41](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13/7CLI-0.1.13-build42-unsigned.ipa) · [What’s new in build 42](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
 
 <p>
   <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
@@ -124,6 +124,11 @@ Star one web game to pin it at the top of the list. Other web games open in Safa
 | Game | Command | Room code |
 | --- | --- | --- |
 | Layer 777 | `/play layer` | |
+| RemiJong (Riichi Mahjong) | `/mahjong`, `/remijong` or `/play mahjong` | |
+| ToyBox | `/play toybox` | |
+| RemiPaint | `/play remipaint` | |
+| Beetlemon | `/play beetlemon` | |
+| MiladyKart | `/play miladykart` | |
 | SALOON | `/play saloon` | Yes |
 | SPIDERTAG | `/play spidertag` | Yes |
 | RadZombies | `/play radzombies` | Yes |

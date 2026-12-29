@@ -1,3 +1,20 @@
+# 7CLI for iPhone and iPad · 0.1.13 build 42
+
+Type `/mahjong` for **RemiJong**. Play Riichi Mahjong solo, join a ranked table or start a casual game with friends. `/remijong` and `/play mahjong` work too.
+
+Four more games from [777.network](https://sevensevenseven.net/) join the arcade.
+
+| Command | Game |
+| --- | --- |
+| `/play toybox` | Chess, Snake, Sudoku and more in ToyBox |
+| `/play remipaint` | Draw commissions and decorate your room in RemiPaint |
+| `/play beetlemon` | Build a team for a Beetlemon run |
+| `/play miladykart` | Race with touch controls in MiladyKart |
+
+Open `/games` and tap the star to pin a favorite. These five games open in the in-app browser and may ask you to sign in separately. Tap **Done** to return to 7CLI. `/play` still opens Layer 777 beside chat.
+
+[Download the IPA](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13) · [AltStore Classic](README.md#altstore-classic) · [Command guide](README.md#command-guide)
+
 # 7CLI for iPhone and iPad · 0.1.12 build 41
 
 Type `/play` for Layer 777 or `/bba` for BeetleBoy Advance.

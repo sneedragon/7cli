@@ -1,7 +1,9 @@
 import Foundation
 
 enum Arcade: String, Identifiable, CaseIterable {
-    case games, draw, glow, daily, layer, bba, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
+    case games, draw, glow, daily, layer, bba
+    case remijong, toybox, remipaint, beetlemon, miladykart
+    case saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
     case bitcorn, bitcornsurvivors, retardio, solscape
 
     init?(command: String, arguments: [Substring] = []) {
@@ -16,6 +18,7 @@ enum Arcade: String, Identifiable, CaseIterable {
         switch name {
         case "layer777": self = .layer
         case "beetleboy": self = .bba
+        case "mahjong": self = .remijong
         default: self.init(rawValue: name)
         }
     }
@@ -34,6 +37,11 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .daily: "Daily Glow"
         case .layer: "Layer 777"
         case .bba: "BeetleBoy Advance"
+        case .remijong: "RemiJong"
+        case .toybox: "ToyBox"
+        case .remipaint: "RemiPaint"
+        case .beetlemon: "Beetlemon"
+        case .miladykart: "MiladyKart"
         case .saloon: "SALOON"
         case .radtap: "RADTAP"
         case .radzombies: "RadZombies"
@@ -54,6 +62,10 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .games, .draw, .glow, .daily: nil
         case .layer: URL(string: "https://remilia.sevensevenseven.net/")
         case .bba: Arcade.layer.url?.appending(path: "beetle", directoryHint: .isDirectory)
+        case .remijong: URL(string: "https://jong.zorp.it/")
+        case .toybox: URL(string: "https://toybox.zorp.it/")
+        case .remipaint: URL(string: "https://remipaint.net/")
+        case .beetlemon, .miladykart: URL(string: "https://www.miladyspace.com/\(rawValue)/")
         case .bitcorn: URL(string: "https://bitcorn.lol/")
         case .bitcornsurvivors: URL(string: "https://bitcorn.survivors.lol/")
         case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")

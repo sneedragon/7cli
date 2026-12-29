@@ -513,7 +513,8 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
-        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777", "/bba", "/beetleboy":
+        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777", "/bba", "/beetleboy",
+             "/mahjong", "/remijong":
             let args = rest.split(whereSeparator: \.isWhitespace)
             guard let choice = Arcade(command: command, arguments: args) else {
                 error = "Use /games to see the game list."

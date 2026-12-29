@@ -6,9 +6,9 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ## 7CLI on iPhone & Android
 
-### iPhone and iPad · 0.1.12 build 41
+### iPhone and iPad · 0.1.13 build 42
 
-[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.12) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
+[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13/7CLI-0.1.13-build42-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
 
 [Install with AltStore Classic](ios/README.md#altstore-classic) or sign the IPA yourself. To explore the terminal without signing in, open **Try offline preview** and type `/help`.
 
@@ -24,6 +24,7 @@ Drag the divider to resize the game. Tap **×** to hide chat and the bubble to b
 | --- | --- |
 | `/play` or `/layer` | Open Layer 777 directly. |
 | `/games` | Browse the arcade or star a favorite. |
+| `/mahjong` | Play Riichi Mahjong in RemiJong, solo or with friends. |
 | `/cd` | Open BeetleGame. |
 | `/bba` | Open BeetleBoy Advance for crafting and the Beetledex. |
 | `/mentions` | Find mentions and replies. Tap a message to jump to it in chat. |

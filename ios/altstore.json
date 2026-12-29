@@ -7,10 +7,19 @@
       "bundleIdentifier": "quest.dexedrne.sevenduo",
       "developerName": "dexedrne & Sneed",
       "subtitle": "RemiliaNET chat and Layer 777",
-      "localizedDescription": "Chat in a terminal on iPhone or iPad. Type /play to open Layer 777 beside chat, /bba for BeetleBoy Advance or /games to browse the arcade. Try the offline preview before signing in.",
+      "localizedDescription": "Chat in a terminal on iPhone or iPad. Type /play to open Layer 777 beside chat, /mahjong for RemiJong, /bba for BeetleBoy Advance or /games to browse the arcade. Try the offline preview before signing in.",
       "iconURL": "https://raw.githubusercontent.com/sneedragon/7cli/mobile-v0.1.12/ios/SevenDuo/Assets.xcassets/AppIcon.appiconset/Icon.png",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "0.1.13",
+          "buildVersion": "42",
+          "date": "2026-12-29T17:45:58Z",
+          "localizedDescription": "Type /mahjong to play Riichi Mahjong in RemiJong. Find ToyBox, RemiPaint, Beetlemon and MiladyKart in /games.",
+          "downloadURL": "https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13/7CLI-0.1.13-build42-unsigned.ipa",
+          "size": 939345,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "0.1.12",
           "buildVersion": "41",

@@ -411,6 +411,9 @@ struct CommandTip: Identifiable {
             if $0 == .layer {
                 return CommandTip("/play layer", "Play Layer 777 with chat. Use … for Game first, Flex split, overlay or screenshot mode. Hold the bubble for controls. ↵ quick replies send immediately. Also /layer777.", "/layer")
             }
+            if $0 == .remijong {
+                return CommandTip("/play remijong", "Riichi Mahjong in RemiJong. Play solo, ranked or with friends. Also /remijong.", "/mahjong")
+            }
             return CommandTip("/play " + $0.rawValue, "Open " + $0.title + " in the in-app browser.")
         })
     ]

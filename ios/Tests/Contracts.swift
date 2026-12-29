@@ -300,7 +300,13 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         loss.call(higher: false)
         loss.call(higher: true)
         precondition(loss.finished && !loss.won && loss.index == 2 && loss.misses == 2)
-        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 13)
+        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 18)
+        for (game, address) in [(Arcade.remijong, "jong.zorp.it/"), (.toybox, "toybox.zorp.it/"),
+                               (.remipaint, "remipaint.net/"), (.beetlemon, "www.miladyspace.com/beetlemon/"),
+                               (.miladykart, "www.miladyspace.com/miladykart/")] {
+            precondition(game.url?.absoluteString == "https://" + address)
+            precondition(!Arcade.allowsLayerNavigation(game.url!) && GameRoom(game, code: "4NHVM") == nil)
+        }
         precondition(Arcade.layer.url?.absoluteString == "https://remilia.sevensevenseven.net/")
         precondition(Arcade.bba.url?.absoluteString == "https://remilia.sevensevenseven.net/beetle/")
         precondition(Arcade.allowsLayerNavigation(Arcade.bba.url!))
@@ -451,6 +457,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/bba", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme"])
         for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
                                   ("bitcorn survivors", "/play bitcornsurvivors"), ("SALoon", "/play saloon"),
+                                  ("mahjong", "/play remijong"),
                                   ("BeetleBoy", "/bba"), ("layer 777", "/play layer"), ("/layer", "/play layer"),
                                   ("//help", "//"), ("🤍", "/react"), ("streak", "/daily")] {
             precondition(CommandTip.matching(query).flatMap(\.tips).contains { $0.id == expected })
@@ -512,7 +519,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.reply?.id == "15" && s.draft == "half written")
             s.arcade = nil
         }
-        for invalid in ["/bba", "/play bba", "/play", "/layer", "/play layer", "/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
+        for invalid in ["/mahjong", "/bba", "/play bba", "/play", "/layer", "/play layer", "/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
             s.draft = invalid
             await s.submit()
             precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == invalid)
@@ -672,10 +679,11 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.game.ticker(now: Date.now.addingTimeInterval(90)) == "/cd · all ready")
         s.reply = s.messages.last
         s.draft = "still typing"
-        for command in ["/bba", "/BeetleBoy", "/play beetleboy"] {
+        for (command, game) in [("/bba", Arcade.bba), ("/BeetleBoy", .bba), ("/play beetleboy", .bba),
+                                ("/Mahjong", .remijong), ("/remijong", .remijong), ("/play mahjong", .remijong)] {
             s.insertCommand(command)
             await s.submit()
-            precondition(s.arcade == .bba && s.layerOpen && s.room == nil && s.error == nil)
+            precondition(s.arcade == game && s.layerOpen && s.room == nil && s.error == nil)
             precondition(s.draft == "still typing" && s.reply?.id == "10" && saved?.layerStoreID == store)
             s.arcade = nil
         }
