@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 struct ChatView: View {
@@ -21,6 +22,8 @@ struct ChatView: View {
     @State private var clean = false
     @State private var confirmCloseLayer = false
     @State private var editingReplies = false
+    @State private var viewing: Media?
+    @State private var sharingPhoto = false
     @State private var mentions: [String] = []
     @State private var mentionChoice: String?
     @State private var hiddenSince: String?
@@ -29,7 +32,12 @@ struct ChatView: View {
     @AppStorage("layer.replies") private var replies = "gm\nlol\nomw\njoin me"
     @AppStorage("layer.ticker") private var ticker = true
     @AppStorage("layer.pad") private var pad = false
+    @AppStorage("layer.vitals") private var vitals = true
     @State private var layerInput = LayerInput()
+    @State private var run = LayerRun()
+    @AppStorage("layer.controller") private var autoPad = true
+    @State private var layerPanel: LayerPanel?
+    @AppStorage("layer.miniChat") private var mini = true
     @State private var keypadHidden = false
     @AppStorage("layer.flex") private var layerFlex = false
     @AppStorage("layer.sideShare") private var sideShare: Double?
@@ -61,7 +69,9 @@ struct ChatView: View {
             if !Task.isCancelled { clean = false }
         }
         .onChange(of: session.layerOpen, initial: true) { _, open in
+            viewing = nil
             clean = false
+            layerPanel = nil
             confirmCloseLayer = false
             mentions.removeAll()
             hiddenSince = open ? session.messages.last?.id : nil
@@ -84,8 +94,15 @@ struct ChatView: View {
             if alerts && phase == .active { alertCount += 1 }
         }
         .onChange(of: session.muted) { _, _ in mentions.removeAll { session.visibleMessage($0) == nil } }
+        .onChange(of: viewing) { old, current in
+            if session.layerOpen && old?.isVideo == true && current == nil { layerInput.retryRadio() }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: alertCount)
         .sheet(isPresented: $editingReplies) { ReplyEditor(saved: $replies) }
+        .onChange(of: sharingPhoto) { _, active in
+            if session.layerOpen && !active { layerInput.restoreControllerFocus() }
+            if !active { Task { await session.refresh() } }
+        }
         .confirmationDialog("Close Layer 777?", isPresented: $confirmCloseLayer, titleVisibility: .visible) {
             Button("Close Layer 777", role: .destructive) { session.layerOpen = false }
             Button("Keep playing", role: .cancel) {}
@@ -104,27 +121,42 @@ struct ChatView: View {
         let chat = session.layerOpen && !hidden
             ? layout.chatFrame(in: size, overlay: overlay, keyboardTop: keyboardTop) : bounds
         let game = split && !clean ? layout.game : bounds
+        let hud = Binding(get: { (split ? profile.wrappedValue.splitHUD : profile.wrappedValue.fullHUD) ?? LayerHUD() },
+                          set: { if split { profile.wrappedValue.splitHUD = $0 } else { profile.wrappedValue.fullHUD = $0 } })
+        let covered = hidden || (layerPanel != nil && overlay)
         return ZStack(alignment: .topLeading) {
             if session.layerOpen, let id = session.client.account?.layerStoreID {
                 LayerPane(storeID: id, input: layerInput)
+                    .modifier(LayerControls(autoPad: $autoPad, mode: $layerPanel, hud: hud, mini: $mini,
+                                            layout: LayerHUD.title(key, split: split), run: run, input: layerInput, session: session))
                     .id(id)
                     .frame(width: game.width, height: game.height)
                     .contentShape(Rectangle())
                     .clipped()
                     .offset(x: game.minX, y: game.minY)
             }
-            terminal(profile, key: key, showPad: pad && !hidden && phase == .active && keyboardTop == nil)
+            terminal(profile, key: key, showPad: pad && !(autoPad && run.controller) && !covered && phase == .active && keyboardTop == nil)
                 .frame(width: chat.width, height: chat.height)
                 .background(ink.bg.opacity(session.layerOpen && overlay ? 0.78 : 1))
                 .contentShape(Rectangle())
                 .clipped()
                 .offset(x: chat.minX, y: chat.minY)
-                .opacity(hidden ? 0 : 1)
-                .allowsHitTesting(!hidden)
-                .accessibilityHidden(hidden)
+                .opacity(covered ? 0 : 1)
+                .allowsHitTesting(!covered && viewing == nil)
+                .accessibilityHidden(covered || viewing != nil)
+                .onChange(of: typing || searching || sharingPhoto, initial: true) { _, editing in
+                    layerInput.chatEditing = editing
+                    if session.layerOpen && !clean && !editing { layerInput.restoreControllerFocus() }
+                }
+                .onChange(of: run.controller) { _, connected in
+                    if session.layerOpen && connected && viewing == nil { layerInput.restoreControllerFocus() }
+                }
                 .onChange(of: hidden, initial: true) { _, hide in
                     if hide {
+                        sharingPhoto = false
+                        viewing = nil
                         hiddenSince = session.messages.last?.id
+                        if !clean && !typing && !searching { layerInput.restoreControllerFocus() }
                         typing = false
                         searching = false
                     }
@@ -133,12 +165,20 @@ struct ChatView: View {
                 if clean {
                     Color.clear.contentShape(Rectangle()).onTapGesture { clean = false }
                         .accessibilityLabel("Restore chat").accessibilityAddTraits(.isButton)
-                } else if hidden {
+                } else if hidden && layerPanel == nil {
                     let visible = CGSize(width: size.width, height: min(size.height, keyboardTop ?? size.height))
                     let hide = LayerProfile.bubbleCenter(CGPoint(x: 1, y: 1), in: visible, division: proxy.activeFold)
                     let area = keyboardTop == nil ? size : CGSize(width: size.width, height: max(64, hide.y - 24))
+                    if mini && phase == .active && keyboardTop == nil {
+                        LayerMiniChat(session: session)
+                            .frame(maxWidth: max(0, min(340, area.width - 24)), alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: config.bubble.y > 0.5 ? .topLeading : .bottomLeading)
+                            .padding(.vertical, min(90, area.height * 0.18))
+                            .allowsHitTesting(false)
+                    }
                     LayerBubble(profile: profile, size: area, division: proxy.activeFold, unread: session.layerMessages(after: hiddenSince).count,
-                                mentions: mentions.count) {
+                                mentions: mentions.count, vitals: vitals, run: run) {
                         layerMenu(profile, key: key)
                     }
                     if keyboardTop != nil {
@@ -147,6 +187,13 @@ struct ChatView: View {
                     }
                 } else if split && !layout.divider.isEmpty && keyboardTop == nil {
                     divider(layout)
+                }
+            }
+            if let viewing, let link = viewing.link {
+                ChatViewer(client: session.client, item: viewing, link: link, pane: chat,
+                           full: proxy.activeFold == nil ? bounds : chat, edge: edge) {
+                    self.viewing = nil
+                    if session.layerOpen { layerInput.restoreControllerFocus() }
                 }
             }
         }
@@ -165,7 +212,7 @@ struct ChatView: View {
             .overlay {
                 Capsule().fill(ink.accent)
                     .frame(width: stacked ? 58 : 4, height: stacked ? 4 : 58)
-                    .frame(width: stacked ? 88 : 44, height: stacked ? 44 : 88)
+                    .frame(width: bar.width, height: bar.height)
                     .contentShape(Rectangle())
                     .gesture(drag)
                     .onTapGesture(count: 2) { value.wrappedValue = nil }
@@ -207,13 +254,13 @@ struct ChatView: View {
 
                 // Keep the same TextField and focus as the keyboard covers a fold.
                 VStack(spacing: 0) {
-                    if panes.mode == .book && controls.height >= 188 {
+                    if panes.mode == .book && controls.height >= 188 && !sharingPhoto {
                         TitleBar(label: "/who")
                         roster
                         if panes.second.height > 430, let target = session.reply ?? matches.last {
                             VStack(alignment: .leading, spacing: 9) {
                                 Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(ink.dim)
-                                speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
+                                speaker(target.handle) + Text(": ") + Text(verbatim: target.summary)
                                 HStack(spacing: 0) {
                                     ForEach(Reaction.choices, id: \.self) { emoji in
                                         Button(emoji) { Task { await session.react(emoji, to: target) } }
@@ -223,18 +270,24 @@ struct ChatView: View {
                             }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(ink.bar)
                         }
                     }
-                    if session.layerOpen {
-                        let playing = showPad && !typing && !searching && controls.height >= 330 && controls.width >= 216
-                        if controls.height >= (playing ? 464 : 268) && !typing && !searching { quickBar }
-                        if ticker && controls.height >= (playing ? 420 : 244) && !typing { cooldownLine }
-                        if playing { LayerPad(input: layerInput) }
-                    } else if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
-                        shortcuts
-                    }
-                    let hasKeypad = panes.mode == .flex && controls.height > 292 && !typing && !searching
-                    composer(hasKeypad: hasKeypad)
-                    if hasKeypad && !keypadHidden {
-                        Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
+                    if sharingPhoto, let id = session.client.account?.layerStoreID {
+                        if !terminal { Spacer(minLength: 0) }
+                        ChatAttachments(storeID: id, active: $sharingPhoto)
+                            .frame(height: min(controls.height, 244))
+                    } else {
+                        if session.layerOpen {
+                            let playing = showPad && !typing && !searching && controls.height >= 330 && controls.width >= 216
+                            if controls.height >= (playing ? 464 : 268) && !typing && !searching { quickBar }
+                            if ticker && controls.height >= (playing ? 420 : 244) && !typing { cooldownLine }
+                            if playing { LayerPad(input: layerInput) }
+                        } else if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
+                            shortcuts
+                        }
+                        let hasKeypad = panes.mode == .flex && controls.height > 292 && !typing && !searching
+                        composer(hasKeypad: hasKeypad, compact: controls.width < 320)
+                        if hasKeypad && !keypadHidden {
+                            Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
+                        }
                     }
                 }
                 .frame(width: controls.width)
@@ -254,10 +307,14 @@ struct ChatView: View {
             }
         }
         .fullScreenCover(item: $session.room) { room in Browser(url: room.id).ignoresSafeArea() }
-        .fullScreenCover(item: $session.arcade) { game in
+        .fullScreenCover(item: $session.arcade, onDismiss: {
+            if session.layerOpen { layerInput.restoreControllerFocus() }
+        }) { game in
             ArcadeView(game: game, session: session)
         }
-        .sheet(isPresented: $session.showBeetle) { BeetleView(session: session) }
+        .sheet(isPresented: $session.showBeetle, onDismiss: {
+            if session.layerOpen { layerInput.restoreControllerFocus() }
+        }) { BeetleView(session: session) }
         .sheet(isPresented: $session.showTheme) {
             StylePicker(session: session, style: $style, timestamps: $timestamps)
         }
@@ -325,7 +382,7 @@ struct ChatView: View {
                 Image(systemName: "ant.fill").foregroundStyle(ink.scheme == .light ? .white : ink.accent).frame(width: 44, height: 44)
             }
             .accessibilityLabel("BeetleGame")
-            .accessibilityHint("Open claims, cooldowns and inventory")
+            .accessibilityHint("Open claims, cooldowns, inventory and BeetleBoy Advance")
             .disabled(session.game.busy)
             if session.layerOpen {
                 Button { profile.wrappedValue.display = .bubble } label: {
@@ -364,6 +421,18 @@ struct ChatView: View {
 
     @ViewBuilder private func layerMenu(_ profile: Binding<LayerProfile>, key: String) -> some View {
         Section("Layer 777") {
+            Button("Retry radio", systemImage: "radio") { layerInput.retryRadio() }
+                .disabled(!layerInput.gamePage)
+            Button("Layer controls", systemImage: "slider.horizontal.3") {
+                typing = false
+                searching = false
+                layerPanel = .controls
+            }.disabled(!layerInput.gamePage)
+            Button("Move HUD", systemImage: "arrow.up.and.down.and.arrow.left.and.right") {
+                typing = false
+                searching = false
+                layerPanel = .move
+            }.disabled(!layerInput.gamePage)
             Toggle("Gamepad", systemImage: "gamecontroller", isOn: $pad)
             if key == "open" || key == "flex" {
                 Button("Game first · 75%", systemImage: "gamecontroller") {
@@ -386,12 +455,15 @@ struct ChatView: View {
                 typing = false
                 searching = false
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                layerPanel = nil
                 clean = true
             }
         }
         Menu("Play settings", systemImage: "slider.horizontal.3") {
             Button("Edit quick replies", systemImage: "pencil") { editingReplies = true }
             Toggle("Mix with alerts", isOn: $layerInput.mixAudio)
+            Toggle("Background audio", isOn: $layerInput.backgroundAudio)
+            Toggle("Battery & heat", isOn: $vitals)
             Toggle("Mention haptics", isOn: $alerts)
             Toggle("Beetle cooldowns", isOn: $ticker)
             Button("Reset layout", systemImage: "arrow.counterclockwise") {
@@ -482,7 +554,7 @@ struct ChatView: View {
                                     Spacer()
                                     Text(timestamp(message)).font(.caption).foregroundStyle(ink.dim)
                                 }
-                                Text(verbatim: message.text).fixedSize(horizontal: false, vertical: true)
+                                Text(verbatim: message.summary).fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(12).contentShape(Rectangle())
@@ -596,11 +668,12 @@ struct ChatView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Group {
-                    speaker(message.handle).bold() + Text(": ") + Text(verbatim: message.text)
+                    speaker(message.handle).bold() + Text(": ") + Text(message.line)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                .onTapGesture { session.reply = message }
                 .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { move in
                     guard Message.isReplySwipe(move.translation) else { return }
                     session.reply = message
@@ -608,12 +681,20 @@ struct ChatView: View {
                     typing = true
                 })
                 if let id = message.reply {
-                    Button(parent.map { "↩ ~\($0.handle)  \($0.text)" } ?? "↩ #\(id)") {
+                    Button(parent.map { "↩ ~\($0.handle)  \($0.summary)" } ?? "↩ #\(id)") {
                         reveal(id)
                     }.disabled(parent == nil).lineLimit(1).foregroundStyle(ink.dim).font(.caption.monospaced())
                 }
-                ForEach(message.media.compactMap(\.link), id: \.self) { url in
-                    Link("[file] \(url.host() ?? "") ↗", destination: url).lineLimit(1).foregroundStyle(ink.link)
+                ForEach(message.media.indices, id: \.self) { index in
+                    let item = message.media[index]
+                    if let link = item.link {
+                        ChatAttachment(client: session.client, item: item, link: link, compact: compact) {
+                            typing = false
+                            searching = false
+                            layerInput.release()
+                            viewing = item
+                        }.id(item.preview)
+                    }
                 }
                 if !message.reactions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -649,7 +730,6 @@ struct ChatView: View {
         .font(compact && style == .standard ? ChatStyle.compact.font : style.font)
         .background(focusedMessage == message.id ? ink.accent.opacity(0.18) : session.reply?.id == message.id ? ink.bar : Color.clear)
         .contentShape(Rectangle())
-        .onTapGesture { session.reply = message }
         .contextMenu {
             if status != nil || (compact && timestamps) { Text(timestamp(message)) }
             if !session.query.isEmpty {
@@ -663,7 +743,9 @@ struct ChatView: View {
                 Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
             }
             Button("Trophy shelf", systemImage: "trophy") { session.showShelf(message.handle) }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+            Button("Copy", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = message.text.isEmpty ? message.media.first?.link?.absoluteString : message.text
+            }
             ForEach(Reaction.choices, id: \.self) { emoji in
                 Button(emoji) { Task { await session.react(emoji, to: message) } }
             }
@@ -677,7 +759,7 @@ struct ChatView: View {
         return session.demo ? "10:\(40 + (Int(message.id) ?? 0) / 3)" : "--:--"
     }
 
-    private func composer(hasKeypad: Bool) -> some View {
+    private func composer(hasKeypad: Bool, compact: Bool) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(ink.rule).frame(height: 1)
             if let warning = session.error ?? session.status {
@@ -692,18 +774,31 @@ struct ChatView: View {
                 Button("↩ Return to draft") { session.draft = "" }
                     .font(.footnote.monospaced()).padding(7).disabled(session.working)
             } else if let target = session.reply {
-                Button("↩ ~\(target.handle)  \(target.text)  ×") { session.reply = nil }
+                Button("↩ ~\(target.handle)  \(target.summary)  ×") { session.reply = nil }
                     .lineLimit(1).font(.footnote.monospaced()).padding(7)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: compact ? 0 : 4) {
                 Button { session.showHelp = true } label: {
-                    Text(session.layerOpen ? ">" : "~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
+                    Text(session.layerOpen || compact ? ">" : "~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
                         .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
                 TextField("message or /help", text: $session.draft, prompt: Text(session.layerOpen ? "message" : "message or /help").foregroundColor(ink.dim))
-                    .frame(minWidth: 74, maxWidth: .infinity)
+                    .frame(minWidth: compact ? 52 : 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { typing = true; send() }
+                if !session.demo {
+                    Button {
+                        do {
+                            try session.client.prepareLayer()
+                            typing = false
+                            searching = false
+                            sharingPhoto = true
+                        } catch { session.error = error.localizedDescription }
+                    } label: {
+                        Image(systemName: "photo.badge.plus").foregroundStyle(ink.accent)
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel("Attach photo or sticker in Global Chat")
+                }
                 if typing || (keyboardTop != nil && !searching) {
                     HideKeyboardButton()
                 } else if hasKeypad {
@@ -722,7 +817,7 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let commands = (session.demo ? ["/games", "/r"] : ["/play", "/r", "/games"])
+        let commands = (session.demo ? ["/games", "/r"] : ["/play", "/r", "/games", "/bba"])
             + ["/help", "/mentions", "/react", "/cd", "/daily", "/draw", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(commands, count: 8)
@@ -760,7 +855,7 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
-        case "/play", "/games", "/glow", "/daily", "/draw", "/layer":
+        case "/play", "/games", "/glow", "/daily", "/draw", "/layer", "/bba":
             typing = false
             if let game = Arcade(command: command) { session.openGame(game) }
         case "/find":
@@ -841,6 +936,132 @@ struct ChatView: View {
             }.font(.system(.subheadline, design: .monospaced)).padding(.horizontal, 14)
         }
         .refreshable { await session.refreshTags() }
+    }
+}
+
+private struct ChatAttachment: View {
+    @Environment(\.ink) private var ink
+    let client: Client
+    let item: Media
+    let link: URL
+    let compact: Bool
+    let open: () -> Void
+    @State private var image: CGImage?
+
+    var body: some View {
+        Button(action: open) {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        if item.isVideo {
+                            Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white, .black.opacity(0.7))
+                        }
+                    }
+            } else {
+                Label(link.host() ?? "", systemImage: item.isVideo ? "play.circle" : "photo")
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(ink.link).frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(item.label) from \(link.host() ?? "")")
+        .frame(maxWidth: 160, alignment: .leading)
+        .frame(height: item.preview == nil ? nil : compact ? 88 : 116, alignment: .leading)
+        .task {
+            if image == nil { image = try? await client.chatImage(item) }
+        }
+    }
+}
+
+private struct ChatViewer: View {
+    @Environment(\.ink) private var ink
+    @Environment(\.scenePhase) private var phase
+    let client: Client
+    let item: Media
+    let link: URL
+    let pane: CGRect
+    let full: CGRect
+    let edge: StatusEdge?
+    let close: () -> Void
+    @State private var expanded = false
+    @State private var player: AVPlayer?
+    @State private var image: CGImage?
+    @State private var failed = false
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        let rect = expanded ? full : pane
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text(item.label).foregroundStyle(ink.accent)
+                Spacer()
+                if pane != full {
+                    Button { expanded.toggle() } label: {
+                        Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel(expanded ? "Return to chat pane" : "Expand media")
+                }
+                Button(action: close) {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Close media")
+            }
+            .font(.subheadline.monospaced().bold()).padding(.leading, 12)
+            .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
+            .background(ink.bar)
+            ZStack {
+                Color.black
+                if failed {
+                    VStack(spacing: 12) {
+                        Text("Media unavailable").foregroundStyle(.white)
+                        Link("Open in browser ↗", destination: link).foregroundStyle(.cyan)
+                    }.font(.footnote.monospaced())
+                } else if let player, let video = player.currentItem {
+                    VideoPlayer(player: player)
+                        .onReceive(video.publisher(for: \.status)) { if $0 == .failed { failed = true } }
+                } else if let image {
+                    GeometryReader { area in
+                        let scale = min(5, max(1, zoom * pinch))
+                        ScrollView([.horizontal, .vertical]) {
+                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                                .frame(width: area.size.width * scale, height: area.size.height * scale)
+                                .accessibilityLabel("Chat photo")
+                        }
+                        .defaultScrollAnchor(.center).scrollIndicators(.hidden)
+                        .onTapGesture(count: 2) { zoom = zoom == 1 ? 2 : 1 }
+                        .simultaneousGesture(MagnifyGesture()
+                            .updating($pinch) { value, state, _ in state = value.magnification }
+                            .onEnded { zoom = min(5, max(1, zoom * $0.magnification)) })
+                    }
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+        }
+        .frame(width: rect.width, height: rect.height).contentShape(Rectangle()).clipped()
+        .offset(x: rect.minX, y: rect.minY)
+        .accessibilityAction(.escape, close)
+        .task {
+            if item.isVideo {
+                do {
+                    let source = try await client.videoSource(item)
+                    let video = AVPlayer(url: source)
+                    player = video
+                    video.play()
+                } catch { failed = true }
+            } else {
+                image = try? await client.chatImage(item, original: true)
+                failed = image == nil
+            }
+        }
+        .onChange(of: phase) { _, next in if next == .background { player?.pause() } }
+        .onDisappear {
+            player?.pause()
+            if let source = (player?.currentItem?.asset as? AVURLAsset)?.url, source.isFileURL {
+                try? FileManager.default.removeItem(at: source)
+            }
+            player = nil
+        }
     }
 }
 
@@ -1093,23 +1314,34 @@ private struct LayerBubble<Actions: View>: View {
     let division: CGRect?
     let unread: Int
     let mentions: Int
+    let vitals: Bool
+    let run: LayerRun
     @ViewBuilder let actions: () -> Actions
     @GestureState private var drag = CGSize.zero
 
     var body: some View {
         var moving = profile
         moving.moveBubble(by: drag, in: size)
+        let shape = RoundedRectangle(cornerRadius: vitals ? 15 : 23, style: .continuous)
         return Button { profile.display = .overlay } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "bubble.left.fill")
-                Text(unread > 99 ? "99+" : "\(unread)")
-                if mentions > 0 { Text("@\(min(99, mentions))").bold().foregroundStyle(ink.alert) }
-            }.font(.caption.monospaced()).foregroundStyle(ink.accent)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 78, height: 46).background(ink.bar, in: Capsule())
-                .overlay(Capsule().strokeBorder(ink.accent, lineWidth: 1))
+            VStack(spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left.fill")
+                    Text(unread > 99 ? "99+" : "\(unread)")
+                    if mentions > 0 { Text("@\(min(99, mentions))").bold().foregroundStyle(ink.alert) }
+                }
+                .font(.caption.monospaced()).foregroundStyle(ink.accent)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Show chat, \(unread) unread, \(mentions) mentions")
+                if vitals { run.readout }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(width: 68, height: 40)
+            .frame(width: 78, height: 46)
+            .background(ink.bar, in: shape)
+            .overlay(shape.strokeBorder(ink.accent, lineWidth: 1))
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityLabel("Show chat, \(unread) unread, \(mentions) mentions")
         .accessibilityHint("Hold for Layer controls")
         .contextMenu { actions() }
         .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("layerSplit"))

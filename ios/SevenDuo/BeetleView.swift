@@ -3,7 +3,7 @@ import SwiftUI
 struct BeetleView: View {
     @Environment(\.ink) private var ink
     let session: Session
-    @State private var playing = false
+    @State private var playing: Arcade?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -37,6 +37,18 @@ struct BeetleView: View {
                         }
                         if let note = game.note { Text(verbatim: note).foregroundStyle(ink.accent) }
                         if let problem = game.problem { Text(verbatim: problem).foregroundStyle(ink.alert) }
+                        if !session.demo {
+                            Button { playing = .bba } label: {
+                                HStack {
+                                    Text("/bba").foregroundStyle(ink.accent)
+                                    Text(Arcade.bba.title)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }
+                                .padding(.horizontal, 12).frame(minHeight: 48)
+                                .background(ink.bar).contentShape(Rectangle())
+                            }.disabled(game.busy).accessibilityHint("Open Sneed’s recipes, crafting and Beetledex")
+                        }
                         TimelineView(.periodic(from: .now, by: 1)) { clock in
                             VStack(spacing: 1) {
                                 ForEach(BeetleAction.allCases, id: \.self) { action in
@@ -54,7 +66,7 @@ struct BeetleView: View {
                                 Image(systemName: "chevron.right")
                             }.frame(minHeight: 44)
                         }.disabled(game.busy || session.demo)
-                        Button { playing = true } label: {
+                        Button { playing = .glow } label: {
                             Label("Play Glowbug while you wait", systemImage: "gamecontroller.fill")
                                 .frame(maxWidth: .infinity, minHeight: 48).background(ink.bar)
                         }.foregroundStyle(ink.link)
@@ -76,7 +88,7 @@ struct BeetleView: View {
         .font(.system(.subheadline, design: .monospaced))
         .foregroundStyle(ink.text).background(ink.bg).tint(ink.accent)
         .preferredColorScheme(ink.scheme)
-        .fullScreenCover(isPresented: $playing) { ArcadeView(game: .glow, session: session) }
+        .fullScreenCover(item: $playing) { ArcadeView(game: $0, session: session) }
     }
 
     private func actionRow(_ action: BeetleAction, now: Date) -> some View {
@@ -114,5 +126,51 @@ struct BeetleView: View {
             }
             Link("Open shelf in browser ↗", destination: url).foregroundStyle(ink.link).frame(minHeight: 44)
         }
+    }
+}
+
+struct BeetleAdvance: View {
+    @Environment(\.ink) private var ink
+    @Environment(\.dismiss) private var dismiss
+    let session: Session
+    @State private var storeID: UUID?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("/bba").foregroundStyle(ink.accent)
+                Text(Arcade.bba.title).bold().lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+                Button("Done") { dismiss() }.frame(minHeight: 44)
+            }.padding(.horizontal).background(ink.bar)
+            if let storeID {
+                LayerPane(storeID: storeID, input: nil)
+            } else {
+                Spacer()
+                if let problem {
+                    Text(problem).padding()
+                    Button("Retry") { prepare() }
+                } else {
+                    ProgressView()
+                }
+                Spacer()
+            }
+        }
+        .onAppear { prepare() }
+        .onDisappear {
+            guard let storeID, session.client.account?.layerStoreID == storeID else { return }
+            Task {
+                if session.showBeetle { await session.beetle() }
+                else { await session.refreshLayerCooldowns() }
+            }
+        }
+    }
+
+    private func prepare() {
+        do {
+            try session.client.prepareLayer()
+            storeID = session.client.account?.layerStoreID
+        } catch { problem = error.localizedDescription }
     }
 }

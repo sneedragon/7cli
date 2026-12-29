@@ -2,7 +2,7 @@
 
 The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), part of the [7CLI repository](../README.md). Chat on [RemiliaNET](https://www.remilia.net/) and play Layer 777 on the same screen.
 
-[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.11-build.24/7CLI-0.1.11-build24-unsigned.ipa) · [What’s new in build 24](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [What’s new in build 41](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
 
 <p>
   <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
@@ -71,18 +71,29 @@ Tap the controller or type `/play` or `/layer` to play [Layer 777](https://remil
 
 | In the game | What to do |
 | --- | --- |
-| Resize | Drag the grip or double-tap it to reset. VoiceOver users can swipe up or down on “Layer 777 size”. |
+| Resize | Drag anywhere along the divider or double-tap it to reset. VoiceOver users can swipe up or down on “Layer 777 size”. |
 | Stack | Pick **Flex split** or **Side by side**. A physical hinge sets the split when bent. |
 | Move and use tools | Turn on **… → Gamepad**. Hold an arrow or slide between two arrows for a diagonal. Move to the center or lift your thumb to stop. Hold **[use]** for tools. Tap **[bag]** or **[map]** for gear or directions. |
+| Check battery and heat | When chat is hidden, the draggable chat bubble shows battery percentage, a charging bolt and the iOS heat level (OK, WARM, HOT or CRIT) below the unread count. Hide this line in **… → Play settings → Battery & heat**. |
 | Adjust music | In Layer’s settings, raise **Music** for the radio, Cyberia and screens. **Effects volume** is separate. Map radios fade with distance. |
-| Keep playing during alerts | Turn on **… → Play settings → Mix with alerts** to let Layer share audio with notifications and other apps. This mode respects Silent Mode. Turn it off to restore the usual audio behavior. |
+| Keep playing during alerts | Turn on **… → Play settings → Mix with alerts** to let Layer share audio with notifications and other apps. |
+| Switch apps during a song | Enable **… → Play settings → Background audio** for players that support it. This can play through Silent Mode. Layer's own volume, distance and provider restrictions still apply. Embedded YouTube tracks cannot play in the background. |
 | Float chat | Choose **Chat overlay** for a translucent, scrollable terminal over the game. **Show split** brings back both panes on wide screens. |
-| Hide chat | Tap **×** in the chat header to keep playing with a floating unread bubble. Drag it to move it, tap to open the overlay, or hold for controls. The cover screen starts with the bubble. |
+| Retry silent radio | Hold the chat bubble or open **…** and choose **Retry radio**. This asks Layer to catch up to the current track. It keeps your music volume and the game's distance rules. |
+| Watch a clip | Tap a photo or video in 7CLI to open it over chat. The arrows expand it on a flat screen. **×** returns to chat and leaves Layer running. |
+| Hide chat | Tap **×** to return controller input to Layer and collapse chat to the unread bubble. Drag it to move it, tap to open the overlay, or hold for controls. The cover screen starts with the bubble. |
 | Find mentions | Tap **[@1]** to read mentions and replies. Opening the list clears the Layer badge. Turn the light tap off in **Play settings → Mention haptics**. |
 | Send a quick reply | **↵ buttons send immediately to global chat**, including the selected reply target. Your draft stays put. Tap the pencil to edit up to eight buttons. |
 | Type | Sending a message hides the keyboard once the draft is empty. The keyboard-down button hides it without sending. The game keeps its size. |
 | Check BeetleGame | The timer shows the next cooldown and the number ready. Tap it to open BeetleGame. Turn the timer off in **Play settings**. |
 | Take a screenshot | Choose **Screenshot mode** to hide the terminal and app controls. Take a screenshot, tap anywhere or wait 15 seconds to restore them. Layer’s own interface stays visible. |
+
+Hold the unread bubble or open **…** in chat and choose **Layer controls**. The arrow moves the panel between the top and bottom. **×** closes the panel without leaving the game.
+
+- **Play** uses Layer’s own settings. **UI %** and **Settings → Look → UI size** share one value across all layouts. **Zoom %** adjusts the camera separately. If those controls are unavailable, finish joining Layer and tap retry. Mini chat briefly shows up to three new messages while chat is collapsed. It respects your mute list and lets taps through. Controller mode hides the virtual stick and tablet touch buttons while an extended gamepad is connected.
+- **Move HUD** is also in the bubble and chat menus. Drag the outlined groups, or tap **Groups → Buttons** to move individual keys and hotbar slots. For a hard-to-reach handle, choose **Status** (top left), **World** (top right), **Hotbar** or another name from that menu, then tap its destination. Tap **Done** to save for this layout. The arrow moves the toolbar out of your way. **Cancel** discards the changes. On narrow panes, you can also move the whole top row or the vertical side bar when shown. Alerts have a handle even when empty. Touch buttons appear when available. Moving the joystick also moves its touch area. Hidden actions appear in the editor only while available in Layer.
+- **HUD** moves the hotbar, notifications and top status row. Moved controls stay in the play area when Layer’s chat is docked. Layer handles its own window gestures. **Reset HUD** restores this layout’s positions and leaves Layer’s UI size alone.
+- **Stats** shows foreground playtime, battery change since opening Layer, iOS heat level and the latest chat request time. **Auto** reduces visual effects when iOS reports serious or critical heat. **Low** keeps them reduced. **Full** leaves the effects alone.
 
 The phone remembers the chat mode, side and bubble position separately for the cover, unfolded screen, manual Flex, and horizontal and vertical folds. **Play settings → Reset layout** resets the current view.
 
@@ -118,6 +129,10 @@ For a room, add the five-character code after the game name, as in `/play saloon
 Glowbug saves your current board and personal bests on this device across accounts. Switching boards starts the selected board over. No moves or scores go to chat, 777 or BeetleGame. Web games handle their own sign-in and saves. 7CLI never appends a chat token or handle to a game link.
 
 ## BeetleGame
+
+Tap the beetle next to the controller and choose **BeetleBoy Advance**, or enter `/bba`. The same game is in `/games` and opens with `/beetleboy` or `/play bba`. Browse recipes, craft and check the Beetledex in [Sneed’s hosted game](https://remilia.sevensevenseven.net/beetle/). **Done** returns to the screen you came from. The native panel refreshes your cooldowns and inventory when you return to it.
+
+BeetleBoy Advance shares Layer’s website data for this 7CLI account. If prompted, sign in on RemiliaNET. Signing out of 7CLI clears the shared game session. [BeetleBoy Advance on GitHub](https://github.com/sneedragon/beetleboy-advance)
 
 Tap the beetle next to the controller at the top right or type `/cd` to see your level, XP, beetle count, inventory and live cooldown timers. Tap a ready action to run it once. Type a command and press Send for the same action. Game commands stay out of global chat. The offline preview uses sample numbers and disables actions.
 
@@ -176,6 +191,14 @@ Tap the magnifying glass or the `/find` shortcut to search by text or handle wit
 
 Tap a message to select it, or swipe right on its text to start typing a reply. Hold to copy, react or mute the sender. The ellipsis menu also controls layout, public presence and sign-out.
 
+Tap an attachment or a direct photo or video link to view it in chat. Pinch or double-tap photos to zoom. Video starts on tap. Protected clips download before playback and the temporary file is removed when you close the viewer. Only RemiliaNET media loads previews automatically. Standalone Remilia post links show the post number. Hold the message and choose **Copy** for the full URL.
+
+Tap **photo +** beside the message field. The attachment bar opens in place. Use the account icon to check your RemiliaNET web account or sign in if needed. Choose the photo icon or tap **Stickers** and use the emoji keyboard in the sticker field. You can also paste an image there. Stickers send as still images.
+
+**Attach** uploads the preview to RemiliaNET. Check the thumbnail, type an optional caption and tap **Send** right in the bar. **×** restores your CLI text draft and reply. Those stay separate from the image. The [chat API](https://docs.remilia.net/api/endpoints#post-a-global-chat-message) accepts text and replies, so the attachment bar embeds RemiliaNET’s official message field and Send button.
+
+The native picker shares only the selected image. 7CLI renders a still copy without the original filename or location metadata. Saving a gallery image to Photos uses a separate add-only permission.
+
 Open **… → Mentions and replies** or type `/mentions` to see your full `~handle` or `@handle` mentions and replies to your loaded messages. The list shows the newest first, skips muted speakers and includes messages outside your current search. Tap a message to clear the search and see it in context. **Load older chat** checks earlier messages.
 
 While you're scrolled up, **@** beside the down arrow jumps to the next unread mention or reply in the current view.
@@ -206,7 +229,7 @@ If you tap a shortcut like `/roll`, `/flip` or `/react` while writing, the promp
 
 Mutes are stored locally per account. If sign-in expires, signing back into the same account restores the unsent draft and reply while the app stays open. After a break, chat checks up to three extra pages for missed messages. Use `/older` for earlier pages.
 
-Presence defaults to off. This phone remembers your choice for each account across restarts and sign-ins. Use `/presence off` to hide the tag again. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. File uploads and background notifications are outside this build.
+Presence defaults to off. This phone remembers your choice for each account across restarts and sign-ins. Use `/presence off` to hide the tag again. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. Background notifications are outside this build.
 
 ## Verify on a Mac
 
@@ -215,6 +238,8 @@ Run in this directory with the Xcode toolchain selected.
 ```sh
 swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.swift SevenDuo/Beetle.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
 /tmp/7cli-check
+swiftc -swift-version 6 -parse-as-library SevenDuo/ChatAttachments.swift Tests/AttachmentCheck.swift -o /tmp/7cli-attachments
+/tmp/7cli-attachments
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
 

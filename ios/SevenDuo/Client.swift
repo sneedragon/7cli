@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Security
 
 enum SecureAccount {
@@ -70,6 +71,50 @@ final class Client {
     }
 
     func restore() throws { account = try SecureAccount.read() }
+
+    // Only a tap may request the original. Automatic previews stay on Remilia hosts.
+    nonisolated func chatImage(_ media: Media, original: Bool = false) async throws -> CGImage? {
+        guard !original || !media.isVideo, let url = original ? media.link : media.preview else { return nil }
+        let limit = (original ? 24 : 8) * 1024 * 1024
+        let (bytes, response) = try await transport.bytes(from: url)
+        defer { bytes.task.cancel() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              response.mimeType?.hasPrefix("image/") == true, response.expectedContentLength <= limit else { return nil }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { return nil }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: original ? 2560 : 480
+        ] as CFDictionary)
+    }
+
+    // AVPlayer must never forward a chat credential to a redirect or a playlist URL.
+    func videoSource(_ media: Media) async throws -> URL {
+        guard media.isVideo, let link = media.link else { throw ChatError.malformed }
+        guard let url = media.protectedVideo else { return link }
+        let id = sessionID
+        return try await withAccess { token in
+            var request = URLRequest(url: url)
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            let (temp, response) = try await transport.download(for: request)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            try Task.checkCancellation()
+            guard id == sessionID else { throw CancellationError() }
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { throw ChatError.malformed }
+            guard status == 200 else { throw ChatError.http(status) }
+            guard let ext = ["video/mp4":"mp4", "video/quicktime":"mov", "video/webm":"webm",
+                             "video/x-m4v":"m4v"][response.mimeType ?? ""] else { throw ChatError.malformed }
+            let file = temp.appendingPathExtension(ext)
+            try FileManager.default.moveItem(at: temp, to: file)
+            return file
+        }
+    }
 
     func prepareLayer() throws {
         guard var current = account else { throw ChatError.expired }
@@ -165,6 +210,10 @@ final class Client {
     }
 
     private func authorized(_ url: URL, body: [String: Any]? = nil) async throws -> Data {
+        try await withAccess { token in try await request(url, body, token) }
+    }
+
+    private func withAccess<T>(_ operation: @MainActor (String) async throws -> T) async throws -> T {
         let id = sessionID
         for attempt in 0...1 {
             guard id == sessionID else { throw CancellationError() }
@@ -172,7 +221,7 @@ final class Client {
             try Task.checkCancellation()
             guard id == sessionID else { throw CancellationError() }
             do {
-                return try await request(url, body, token)
+                return try await operation(token)
             } catch ChatError.http(401) where attempt == 0 {
                 if bearer?.token == token { bearer = nil }
             }

@@ -12,6 +12,7 @@ private extension Arcade {
         case .solscape: ("shield.fill", "Survive the waves", ink.palette[3])
         case .glow: ("ladybug.fill", "Collect the lights in 24 puzzles", ink.accent)
         case .daily: ("sun.max.fill", "One puzzle a day · resets at 00:00 UTC", ink.palette[2])
+        case .bba: ("ant.fill", "/bba · Craft, browse recipes and fill the Beetledex", ink.accent)
         case .layer: ("globe", "/layer · Play alongside chat", ink.link)
         case .saloon: ("suit.spade.fill", "Play-money poker · 1–6", ink.palette[2])
         case .radtap: ("waveform", "Rhythm · solo or duel", ink.alert)
@@ -38,6 +39,8 @@ struct ArcadeView: View {
                 DrawView()
             } else if game == .glow || game == .daily {
                 GlowView(daily: game == .daily)
+            } else if game == .bba && !offline {
+                BeetleAdvance(session: session)
             } else if let url = game.url, !offline {
                 Browser(url: url).ignoresSafeArea()
             } else {
@@ -59,7 +62,7 @@ struct ArcadeView: View {
                             }
                             if let pin = Arcade(rawValue: pinned), pin.url != nil { row(pin) }
                             ForEach(Arcade.allCases.filter { $0.url != nil && $0.rawValue != pinned }) { row($0) }
-                            Text(offline ? "Web games are off in the offline preview." : "Layer 777 opens beside chat on wide screens. Other web games open in Safari inside 7CLI.")
+                            Text(offline ? "Web games are off in the offline preview." : "Layer 777 and BeetleBoy Advance share a game login. Other web games open in Safari inside 7CLI.")
                                 .padding(.top, 6)
                         }.foregroundStyle(ink.dim).font(.caption.monospaced())
                             .frame(maxWidth: 540).padding()

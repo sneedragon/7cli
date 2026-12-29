@@ -1,3 +1,17 @@
+# 7CLI for iPhone and iPad · 0.1.12 build 41
+
+Type `/play` for Layer 777 or `/bba` for BeetleBoy Advance.
+
+- **More room for the map.** When you dock Layer’s chat, moved buttons and hotbar slots stay on the game side. Drag anywhere along the split divider to resize it. Taps just beside the divider go to the game or chat.
+- **Set up your HUD.** Hold the chat bubble and choose **Move HUD**. Move a group or pick **Groups → Buttons** to place individual controls. Layer handles its own Bag, Map and Chat windows.
+- **Keep playing.** The chat bubble shows battery and heat. Mini chat lets taps through. Close the terminal overlay to return controller input to Layer.
+- **Open media in chat.** Tap a photo or video to view it over chat. The photo button uses RemiliaNET’s embedded composer to send pictures and still stickers.
+- **Listen while switching apps.** Enable **Play settings → Background audio** for supported players. This can play through Silent Mode. Distance and provider limits still apply.
+
+Requires iOS or iPadOS 18 or later. Sign the unsigned IPA with your own credentials or build in Xcode.
+
+[Download and signing instructions](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.12) · [Command guide](README.md#command-guide)
+
 # 7CLI for iPhone and iPad · 0.1.11 build 24
 
 ```text

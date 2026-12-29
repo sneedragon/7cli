@@ -55,9 +55,11 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         else { respond(e) }
     }
     private func respond(_ e: Exchange) {
+        let png = e.path.hasSuffix(".png")
+        let mime = png ? "image/png" : e.path.hasSuffix(".mp4") ? "video/mp4" : "application/json"
         client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: e.status,
-            httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client!.urlProtocol(self, didLoad: Data(e.json.utf8))
+            httpVersion: nil, headerFields: ["Content-Type": mime])!, cacheStoragePolicy: .notAllowed)
+        client!.urlProtocol(self, didLoad: png ? Data(base64Encoded: e.json)! : Data(e.json.utf8))
         client!.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -190,6 +192,39 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(LayerProfile.key(cover, division: nil, flex: true) == "cover")
         precondition(LayerProfile.key(screen, division: bend, flex: false) == "hingeFlex")
         precondition(LayerProfile.key(landscape, division: nil, flex: true) == "flex")
+        precondition(LayerHUD.title("open", split: false) == "Unfolded")
+        precondition(LayerHUD.title("book", split: true) == "Book split")
+        let savedLayout = Data(#"{"display":"bubble","swapped":true,"bubble":[0.4,0.6]}"#.utf8)
+        var oldLayout = try JSONDecoder().decode(LayerProfile.self, from: savedLayout)
+        precondition(oldLayout.fullHUD == nil && oldLayout.splitHUD == nil && oldLayout.swapped)
+        oldLayout.fullHUD = LayerHUD(bar: .right, notes: .left, inset: 16)
+        let legacyHUD = try JSONDecoder().decode(LayerHUD.self, from: Data(#"{"scale":85,"bar":"left","notes":"auto","inset":0}"#.utf8))
+        precondition(legacyHUD.positions == nil && legacyHUD.bar == .left)
+        let box = CGRect(x: 80, y: 90, width: 120, height: 40)
+        let pane = CGSize(width: 440, height: 220)
+        precondition(LayerHUD.position(box, in: pane) == CGPoint(x: 0.25, y: 0.5))
+        precondition(LayerHUD.centered(box, at: CGPoint(x: 220, y: 110), in: pane) == CGPoint(x: 0.5, y: 0.5))
+        precondition(LayerHUD.centered(box, at: CGPoint(x: 440, y: 0), in: pane) == CGPoint(x: 1, y: 0))
+        let edge = LayerHUD.position(box, in: pane, by: CGSize(width: 900, height: -300))
+        precondition(edge == CGPoint(x: 1, y: 0) && LayerHUD.position(box, in: box.size) == .zero)
+        oldLayout.fullHUD?.positions = ["Hotbar": edge, "Slot 1": CGPoint(x: 0.32, y: 0.64), "Bag": .zero]
+        let hudRules = oldLayout.fullHUD!.freePositions("body")
+        precondition(hudRules.contains("data-act=slot1") && hudRules.contains("data-act=bag"))
+        precondition(hudRules.contains("--seven-w") && hudRules.contains("translate:-32.0% -64.0%"))
+        precondition(hudRules.contains("left:calc((100% - var(--seven-side,0px)) * 0.32)"))
+        let playArea = CGSize(width: landscape.width - 360, height: landscape.height)
+        let rightEdge = CGRect(x: playArea.width - 44, y: 120, width: 44, height: 44)
+        precondition(LayerHUD.position(rightEdge, in: playArea).x == 1)
+        precondition(LayerHUD.centered(rightEdge, at: CGPoint(x: 920, y: 120), in: playArea).x == 1)
+        precondition(LayerHUD(positions: ["unknown": edge, "Slot 4": .init(x: CGFloat.nan, y: 0)]).freePositions("body").isEmpty)
+        precondition(LayerHUD.buttons.keys.filter { $0.hasPrefix("Slot ") }.count == 9)
+        precondition(Set(LayerHUD.buttons.keys).isDisjoint(with: LayerHUD.groups.keys))
+        oldLayout.splitHUD = legacyHUD
+        precondition(oldLayout.splitHUD?.positions == nil)
+        let hudData = try JSONEncoder().encode(oldLayout)
+        let reopened = try JSONDecoder().decode(LayerProfile.self, from: hudData)
+        precondition(reopened.fullHUD == oldLayout.fullHUD && reopened.splitHUD?.bar == .left)
+        precondition(!String(decoding: hudData, as: UTF8.self).contains("\"scale\""))
         var bubble = LayerProfile(display: .bubble)
         bubble.moveBubble(by: CGSize(width: -1200, height: 2000), in: landscape)
         precondition(LayerProfile.bubbleCenter(bubble.bubble, in: cover) == CGPoint(x: 47, y: 646))
@@ -265,8 +300,11 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         loss.call(higher: false)
         loss.call(higher: true)
         precondition(loss.finished && !loss.won && loss.index == 2 && loss.misses == 2)
-        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 12)
+        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 13)
         precondition(Arcade.layer.url?.absoluteString == "https://remilia.sevensevenseven.net/")
+        precondition(Arcade.bba.url?.absoluteString == "https://remilia.sevensevenseven.net/beetle/")
+        precondition(Arcade.allowsLayerNavigation(Arcade.bba.url!))
+        precondition(GameRoom(.bba, code: "4NHVM") == nil)
         precondition(Arcade.bitcornsurvivors.url?.host == "bitcorn.survivors.lol")
         precondition(Arcade.saloon.url?.host == "saloon.cards")
         for address in ["https://remilia.sevensevenseven.net/chat/", "https://www.remilia.net/oidc/"] {
@@ -302,6 +340,65 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         config.protocolClasses = [Mock.self]
         var saved: Account?
         let client = Client(config: config) { saved = $0 }
+        let photo = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":1,"text":"hello","media":[{"url":"/api/v1/media/full.png","thumbnail_url":"/api/v1/media/thumb.png","kind":"image"}]}"#.utf8))
+        let attachment = photo.media[0]
+        precondition(photo.summary == "hello" && attachment.link?.absoluteString == "https://www.remilia.net/api/v1/media/full.png")
+        precondition(attachment.preview?.path == "/api/v1/media/thumb.png")
+        // A 960 × 12 monochrome PNG exercises the real decoder without any network traffic.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAA8AAAAAMCAAAAACIf4sVAAAAIklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAA/gwtDAABD4y1uwAAAABJRU5ErkJggg=="
+        q.add([.init("/api/v1/media/thumb.png", nil, png), .init("/api/v1/media/thumb.png", nil, png, 403)])
+        let image = try await client.chatImage(attachment)
+        precondition(image?.width == 480 && image?.height == 6)
+        let deniedPreview = try await client.chatImage(attachment)
+        precondition(deniedPreview == nil)
+        q.add([.init("/api/v1/media/full.png", nil, png)])
+        let originalPhoto = try await client.chatImage(attachment, original: true)
+        precondition(originalPhoto?.width == 960)
+        let video = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":2,"media":[{"kind":"video","url":"/clip.mp4","thumbnail_url":"/poster.jpg"}]}"#.utf8))
+        precondition(video.summary == "[video]" && video.media[0].preview?.path == "/poster.jpg")
+        precondition(video.media[0].link?.path == "/clip.mp4")
+        precondition(video.media[0].protectedVideo?.absoluteString == "https://www.remilia.net/clip.mp4")
+        let pasted = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":6,"text":"https://www.remilia.net/clip.MP4?x=1"}"#.utf8))
+        precondition(pasted.summary == "[video]" && pasted.media[0].preview == nil)
+        let stream = try await client.videoSource(pasted.media[0])
+        precondition(stream.absoluteString == pasted.text && pasted.media[0].protectedVideo == nil)
+        let viewer = Client(config: config) { _ in }
+        try viewer.setAccount(Account(cliToken: "local", handle: "tester"))
+        let path = "/api/v1/global-chat/test.mp4"
+        q.add([.init("/cli/token", "local", #"{"token":"old"}"#, body: ["silent":true]),
+               .init(path, "old", "expired", 401),
+               .init("/cli/token", "local", #"{"token":"fresh"}"#, body: ["silent":true]),
+               .init(path, "fresh", "sample")])
+        let clip = try await viewer.videoSource(Media(url: path, thumbnail_url: nil, kind: "video"))
+        precondition(clip.isFileURL && clip.pathExtension == "mp4")
+        let clipData = try Data(contentsOf: clip)
+        try FileManager.default.removeItem(at: clip)
+        precondition(clipData == Data("sample".utf8))
+        let posterOnly = Media(url: nil, thumbnail_url: "/image.png", kind: "video")
+        precondition(!posterOnly.isVideo && posterOnly.protectedVideo == nil)
+        precondition(Media(url: "/clip.mp4", thumbnail_url: nil, kind: "video").preview == nil)
+        let direct = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":3,"text":"https://cdn.remilia.net/chat/Pic.JPG?size=1"}"#.utf8))
+        precondition(direct.summary == "[image]" && direct.media.first?.preview?.absoluteString == direct.text)
+        let post = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":4,"text":"https://www.remilia.net/db/posts/42?from=%2Fdb","media":[{"url":"/imgproxy/pic"}]}"#.utf8))
+        precondition(post.summary == "Remilia post #42 ↗" && post.line.link?.absoluteString == post.text)
+        precondition(post.media.first?.preview?.path == "/imgproxy/pic")
+        let caption = try JSONDecoder().decode(Message.self, from: Data(
+            #"{"id":5,"text":"https://www.remilia.net/db/posts/42 look at this"}"#.utf8))
+        precondition(caption.summary == caption.text && caption.line.link == nil)
+        precondition(Media(url: "https://example.org/x", thumbnail_url: "/poster.jpg", kind: "video").preview == nil)
+        for raw in ["https://remilia.net.example.org/x", "//example.org/x", "https://user@remilia.net/a",
+                    "http://remilia.net/a", "https://remilia.net:8443/a", "javascript:alert(1)", ""] {
+            let external = Media(url: raw, thumbnail_url: nil, kind: "image")
+            let result = try await client.chatImage(external)
+            precondition(result == nil)
+            precondition(Media(url: raw, thumbnail_url: nil, kind: "video").protectedVideo == nil)
+        }
+        q.check()
         let suite = UUID().uuidString
         let preferences = UserDefaults(suiteName: suite)!
         defer { preferences.removePersistentDomain(forName: suite) }
@@ -351,10 +448,10 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.setMuted("iris", false)
         let tips = CommandTip.matching("  ").flatMap(\.tips)
         precondition(Set(tips.map(\.id)).count == tips.count)
-        precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme"])
+        precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/bba", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme"])
         for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
                                   ("bitcorn survivors", "/play bitcornsurvivors"), ("SALoon", "/play saloon"),
-                                  ("layer 777", "/play layer"), ("/layer", "/play layer"),
+                                  ("BeetleBoy", "/bba"), ("layer 777", "/play layer"), ("/layer", "/play layer"),
                                   ("//help", "//"), ("🤍", "/react"), ("streak", "/daily")] {
             precondition(CommandTip.matching(query).flatMap(\.tips).contains { $0.id == expected })
         }
@@ -415,7 +512,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.reply?.id == "15" && s.draft == "half written")
             s.arcade = nil
         }
-        for invalid in ["/play", "/layer", "/play layer", "/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
+        for invalid in ["/bba", "/play bba", "/play", "/layer", "/play layer", "/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
             s.draft = invalid
             await s.submit()
             precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == invalid)
@@ -575,6 +672,13 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.game.ticker(now: Date.now.addingTimeInterval(90)) == "/cd · all ready")
         s.reply = s.messages.last
         s.draft = "still typing"
+        for command in ["/bba", "/BeetleBoy", "/play beetleboy"] {
+            s.insertCommand(command)
+            await s.submit()
+            precondition(s.arcade == .bba && s.layerOpen && s.room == nil && s.error == nil)
+            precondition(s.draft == "still typing" && s.reply?.id == "10" && saved?.layerStoreID == store)
+            s.arcade = nil
+        }
         var sent = 0
         await s.submit(quickReply: " /logout") { sent += 1 }
         precondition(sent == 0 && !s.confirmLogout && s.draft == "still typing")
@@ -601,7 +705,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.room?.id.absoluteString == "https://" + address + "room=4NHVM" && s.draft.isEmpty)
             s.room = nil
         }
-        for invalid in ["saloon ABCDE extra", "saloon 4NHVM&x", "saloon AB0IL", "spidertag ab", "radtap ABCDE", "layer ABCDE", "draw ABCDE"] {
+        for invalid in ["saloon ABCDE extra", "saloon 4NHVM&x", "saloon AB0IL", "spidertag ab", "radtap ABCDE", "layer ABCDE", "bba 4NHVM", "draw ABCDE"] {
             s.draft = "/play " + invalid
             await s.submit()
             precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/play " + invalid)
@@ -616,7 +720,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.draft = "/trophy"
         await s.submit()
         precondition(s.game.shelf?.absoluteString.hasSuffix("/~tester/shelf") == true)
-        for invalid in ["/claim now", "/hunt 2", "/beetle ../../bad", "/trophy a b", "/claimx"] {
+        for invalid in ["/bba now", "/beetleboy now", "/claim now", "/hunt 2", "/beetle ../../bad", "/trophy a b", "/claimx"] {
             s.draft = invalid
             await s.submit()
             precondition(s.error != nil && s.draft == invalid)

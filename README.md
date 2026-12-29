@@ -6,9 +6,9 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ## 7CLI on iPhone & Android
 
-### iPhone and iPad · 0.1.11 build 24
+### iPhone and iPad · 0.1.12 build 41
 
-[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.11-build.24/7CLI-0.1.11-build24-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.11-build.24) · [Build in Xcode](ios/README.md#install) · [Command guide](ios/README.md#command-guide)
+[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.12/7CLI-0.1.12-build41-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.12) · [Build in Xcode](ios/README.md#install) · [Command guide](ios/README.md#command-guide)
 
 Sign the IPA with your own credentials. To explore the terminal without signing in, open **Try offline preview** and type `/help`.
 
@@ -18,13 +18,14 @@ Sign the IPA with your own credentials. To explore the terminal without signing 
 
 Tap the controller or type `/play` to open [Layer 777](ios/README.md#layer-777-and-chat) beside global chat. The beetle next to the controller opens claims, cooldowns and inventory. Both buttons keep your draft.
 
-Drag the divider to resize the game. Tap **×** to hide chat and the bubble to bring it back. For radio playback during notifications, turn on **… → Play settings → Mix with alerts**. This mode respects Silent Mode.
+Drag the divider to resize the game. Tap **×** to hide chat and the bubble to bring it back. Hold the bubble to move the HUD or adjust playback. Tap a photo or video in chat to open it without leaving Layer.
 
 | At the prompt | What happens |
 | --- | --- |
 | `/play` or `/layer` | Open Layer 777 directly. |
 | `/games` | Browse the arcade or star a favorite. |
 | `/cd` | Open BeetleGame. |
+| `/bba` | Open BeetleBoy Advance for crafting and the Beetledex. |
 | `/mentions` | Find mentions and replies. Tap a message to jump to it in chat. |
 | `/who` | See active rooms and open seats. Tap **[join]** to enter. |
 | `/help saloon` | Find the game and see how to join a table. |

@@ -73,6 +73,7 @@ final class Session {
     private var tags: [String: [Tag]] = [:]
     var error: String?
     var status: String?
+    private(set) var chatSample: (date: Date, milliseconds: Int)?
     private var messageText = ""
     private var shortcut: String?
     var hasParkedDraft: Bool { shortcut != nil }
@@ -226,6 +227,7 @@ final class Session {
         tags = [:]
         error = nil
         status = nil
+        chatSample = nil
         working = false
         fetching = false
         showTheme = false
@@ -327,7 +329,11 @@ final class Session {
         let id = accountID
         fetching = true
         do {
+            let start = ProcessInfo.processInfo.systemUptime
             var page = try await client.page(before: older ? cursor : nil)
+            if !older, id == accountID, !Task.isCancelled {
+                chatSample = (.now, Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+            }
             var batch = page.messages
             let known = byID.keys
             var gap = !older && !known.isEmpty && !batch.isEmpty && !batch.contains { known.contains($0.id) }
@@ -460,8 +466,11 @@ final class Session {
     }
 
     func openGame(_ game: Arcade) {
+        if demo && game.url != nil {
+            error = "Web games need a live session. Use /games for offline games."
+            return
+        }
         if game == .layer {
-            guard !demo else { error = "Layer 777 needs a live session. Use /games for offline games."; return }
             guard handle != nil else { return }
             do { try client.prepareLayer() }
             catch { failed(error); return }
@@ -504,7 +513,7 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
-        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777":
+        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777", "/bba", "/beetleboy":
             let args = rest.split(whereSeparator: \.isWhitespace)
             guard let choice = Arcade(command: command, arguments: args) else {
                 error = "Use /games to see the game list."

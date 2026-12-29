@@ -112,13 +112,36 @@ struct Media: Decodable, Equatable {
     let thumbnail_url: String?
     let kind: String?
 
-    var link: URL? {
-        guard let raw = url ?? thumbnail_url,
+    private static func resolve(_ raw: String?) -> URL? {
+        guard let raw, !raw.isEmpty, !raw.contains("\\"),
+              raw.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
               let result = URL(string: raw, relativeTo: URL(string: "https://www.remilia.net/"))?.absoluteURL,
-              result.scheme == "https", result.host != nil,
+              result.scheme?.lowercased() == "https", let host = result.host, !host.isEmpty,
               result.user == nil, result.password == nil else { return nil }
         return result
     }
+
+    var link: URL? { Self.resolve(url) ?? Self.resolve(thumbnail_url) }
+    var isVideo: Bool { (kind == "video" || kind == "video-link") && Self.resolve(url) != nil }
+
+    // Only server-provided chat videos on the API origin need a bearer. Never authorize pasted URLs.
+    var protectedVideo: URL? {
+        guard kind == "video", let original = Self.resolve(url),
+              original.host?.lowercased() == "www.remilia.net", (original.port ?? 443) == 443 else { return nil }
+        return original
+    }
+
+    var preview: URL? {
+        func trusted(_ url: URL?) -> Bool {
+            guard let url, let host = url.host?.lowercased(), (url.port ?? 443) == 443 else { return false }
+            return host == "remilia.net" || host.hasSuffix(".remilia.net")
+        }
+        guard let link, trusted(link) else { return nil }
+        if let thumb = Self.resolve(thumbnail_url), trusted(thumb) { return thumb }
+        return isVideo ? nil : link
+    }
+
+    var label: String { isVideo ? "[video]" : "[image]" }
 }
 
 struct Message: Decodable, Identifiable, Equatable {
@@ -129,6 +152,26 @@ struct Message: Decodable, Identifiable, Equatable {
     let reply: String?
     let reactions: [Reaction]
     let media: [Media]
+
+    var line: AttributedString {
+        if let first = media.first, text.isEmpty || first.link?.absoluteString == text {
+            return AttributedString(first.label)
+        }
+        guard text.hasPrefix("https://"), !text.contains(where: \.isWhitespace),
+              let url = URL(string: text), url.user == nil, url.password == nil,
+              let host = url.host, !host.isEmpty else { return AttributedString(text) }
+        var label = text
+        let number = url.lastPathComponent
+        if (host == "www.remilia.net" || host == "remilia.net"), (url.port ?? 443) == 443,
+           url.path == "/db/posts/" + number, !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            label = "Remilia post #\(number) ↗"
+        }
+        var result = AttributedString(label)
+        result.link = url
+        return result
+    }
+
+    var summary: String { String(line.characters) }
 
     enum Keys: CodingKey { case id, author, text, created_at, reply_to_id, reactions, media }
 
@@ -147,7 +190,16 @@ struct Message: Decodable, Identifiable, Equatable {
         text = try box.decodeIfPresent(String.self, forKey: .text) ?? ""
         reply = identifier(.reply_to_id)
         reactions = (try box.decodeIfPresent([Reaction].self, forKey: .reactions) ?? []).filter { $0.count > 0 }
-        media = try box.decodeIfPresent([Media].self, forKey: .media) ?? []
+        var files = try box.decodeIfPresent([Media].self, forKey: .media) ?? []
+        if files.isEmpty, text.lowercased().hasPrefix("https://"), let url = URL(string: text) {
+            let ext = url.pathExtension.lowercased()
+            let video = ["mp4","m4v","mov","webm"].contains(ext)
+            if video || ["jpg","jpeg","gif","png","webp"].contains(ext) {
+                let file = Media(url: text, thumbnail_url: nil, kind: video ? "video-link" : "image")
+                if file.link != nil { files.append(file) }
+            }
+        }
+        media = files
         let timestamp = try? box.decode(String.self, forKey: .created_at)
         if let number = (try? box.decode(Double.self, forKey: .created_at)) ?? timestamp.flatMap(Double.init) {
             date = Date(timeIntervalSince1970: number > 1e12 ? number / 1000 : number)
@@ -332,6 +384,7 @@ struct CommandTip: Identifiable {
             .init("/glow", "Slide to collect every light. Resume your saved puzzle or try another of 24 boards.", opens: true)
         ]),
         ("BeetleGame", [
+            .init("/bba", "Open Sneed’s BeetleBoy Advance for recipes, crafting and the Beetledex. Shares Layer’s game login.", opens: true),
             .init("/cd", "Tap the beetle beside the controller to see claims, cooldowns and inventory. Also /cooldowns.", opens: true),
             .init("/inventory", "See your beetles, items, level and XP. Also /inv.", opens: true),
             .init("/claim", "Try to catch a beetle when the timer is ready."),

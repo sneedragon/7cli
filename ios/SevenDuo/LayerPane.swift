@@ -1,34 +1,111 @@
+import AVFAudio
 import SwiftUI
 import WebKit
 
-private let layerOrigin = "https://remilia.sevensevenseven.net"
+let layerOrigin = "https://remilia.sevensevenseven.net"
 
 @MainActor @Observable final class LayerInput {
     @ObservationIgnored weak var view: WKWebView?
+    @ObservationIgnored var layerCSS = ""
+    @ObservationIgnored var chatEditing = false
+    var gamePage = false
     private(set) var held = Set<LayerKey>()
     var mixAudio = UserDefaults.standard.bool(forKey: "layer.mixAudio") {
         didSet {
             UserDefaults.standard.set(mixAudio, forKey: "layer.mixAudio")
-            applyAudioMix()
+            updateAudio()
+        }
+    }
+    var backgroundAudio = UserDefaults.standard.bool(forKey: "layer.backgroundAudio") {
+        didSet {
+            UserDefaults.standard.set(backgroundAudio, forKey: "layer.backgroundAudio")
+            updateAudio()
         }
     }
 
-    func applyAudioMix() {
-        guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
-        // Let WebKit mix alerts without forcing playback or overriding the game's volume.
-        view.callAsyncJavaScript("""
-            if (location.origin !== originURL) return;
+    private func updateAudio() {
+        guard let view else { return }
+        installScripts(in: view.configuration.userContentController)
+        guard let url = view.url, LayerKey.allowsInput(url) else { return }
+        view.evaluateJavaScript(audioScript, in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    private var previousCategory: (AVAudioSession.Category, AVAudioSession.CategoryOptions)?
+
+    func configurePlayback(active: Bool) throws {
+        let audio = AVAudioSession.sharedInstance()
+        if active && backgroundAudio {
+            if previousCategory == nil { previousCategory = (audio.category, audio.categoryOptions) }
+            try audio.setCategory(.playback, options: mixAudio ? [.mixWithOthers] : [])
+        } else if let (category, options) = previousCategory {
+            try audio.setCategory(category, options: options)
+            previousCategory = nil
+        }
+    }
+
+    private var audioScript: String {
+        """
+        if (location.origin === '\(layerOrigin)') {
             const audio = navigator.audioSession;
-            if (!audio) return;
-            if (mix && audio.type === 'auto') {
-                audio.type = 'ambient';
-                window.layerMixEnabled = true;
-            } else if (!mix && window.layerMixEnabled && audio.type === 'ambient') {
-                audio.type = 'auto';
-                window.layerMixEnabled = false;
+            if (audio && (audio.type === 'auto' || audio.type === window.sevenAudioType)) {
+                audio.type = '\(backgroundAudio ? "playback" : mixAudio ? "ambient" : "auto")';
+                window.sevenAudioType = audio.type;
             }
-            """, arguments: ["mix": mixAudio, "originURL": layerOrigin],
-            in: nil, in: .defaultClient, completionHandler: nil)
+        }
+        """
+    }
+
+    func retryRadio() {
+        guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
+        view.evaluateJavaScript("globalThis.sevenRetryRadio?.()", in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func installScripts(in controller: WKUserContentController) {
+        // Apply the mix before Layer creates its first player, including after sign-in.
+        controller.removeAllUserScripts()
+        if mixAudio || backgroundAudio {
+            controller.addUserScript(WKUserScript(source: audioScript, injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true, in: .defaultClient))
+        }
+        // Layer protects the canvas, but holds can also land on the surrounding controls.
+        controller.addUserScript(WKUserScript(source: """
+            if (location.origin === '\(layerOrigin)') {
+                // Layer's own foreground handler catches up to the current track and respects its volume mix.
+                globalThis.sevenRetryRadio = () => {
+                    if (document.hidden || !document.querySelector('#game > .yt:not([hidden])') ||
+                        Number(localStorage.getItem('l777_music') ?? 100) === 0) return;
+                    document.dispatchEvent(new Event('visibilitychange'));
+                };
+                let pending;
+                document.addEventListener('load', event => {
+                    const frame = event.target;
+                    if (!frame.matches?.('#game > .yt iframe') || !frame.src || frame.src === 'about:blank') return;
+                    clearTimeout(pending);
+                    pending = setTimeout(() => {
+                        if (frame.isConnected) globalThis.sevenRetryRadio();
+                    }, 1500);
+                }, true);
+                const audio = navigator.audioSession;
+                let interrupted = false;
+                audio?.addEventListener('statechange', () => {
+                    if (audio.state === 'interrupted') interrupted = true;
+                    if (interrupted && audio.state === 'active') {
+                        interrupted = false;
+                        globalThis.sevenRetryRadio();
+                    }
+                });
+                const style = document.createElement('style');
+                style.textContent = `
+                    #game, .hud, .hud-world {
+                        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+                    }
+                    :is(#game, .hud, .hud-world) :is(input, textarea, [contenteditable], .chat) {
+                        -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+                    }
+                `;
+                document.head.append(style);
+            }
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
     }
 
     func press(_ key: LayerKey, _ down: Bool) {
@@ -62,12 +139,55 @@ private let layerOrigin = "https://remilia.sevensevenseven.net"
     func release() {
         for key in held { press(key, false) }
     }
+
+    func restoreControllerFocus() {
+        // WebKit routes physical gamepads to the page that owns first responder.
+        guard !chatEditing, let view, view.window?.isKeyWindow == true,
+              let url = view.url, LayerKey.allowsInput(url) else { return }
+        view.becomeFirstResponder()
+    }
+}
+
+struct LayerReadout: View {
+    @Environment(\.ink) private var ink
+    let level: Float
+    let charging: Bool
+    let heat: ProcessInfo.ThermalState
+
+    var thermal: (label: String, tint: Color) {
+        let light = ink.scheme == .light
+        return switch heat {
+        case .nominal: ("OK", Color(hex: light ? "07663e" : "75edac"))
+        case .fair: ("WARM", Color(hex: light ? "874300" : "ffda81"))
+        case .serious: ("HOT", Color(hex: light ? "a03400" : "ff996a"))
+        case .critical: ("CRITICAL", Color(hex: light ? "aa1030" : "ff758e"))
+        @unknown default: ("—", ink.dim)
+        }
+    }
+
+    var percent: Int? { (0...1).contains(level) ? Int((level * 100).rounded()) : nil }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if charging { Image(systemName: "bolt.fill").foregroundStyle(ink.accent) }
+            Text(percent.map { "\($0)%" } ?? "—")
+                .foregroundStyle((0...0.2).contains(level) ? ink.alert : ink.text)
+            Image(systemName: "thermometer.medium").foregroundStyle(thermal.tint)
+            Text(heat == .critical ? "CRIT" : thermal.label).foregroundStyle(thermal.tint)
+        }
+        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(percent.map { "\($0)%" } ?? "unavailable")\(charging ? ", charging" : ""), heat \(thermal.label)")
+    }
 }
 
 struct LayerPane: View {
     @Environment(\.ink) private var ink
     let storeID: UUID
-    let input: LayerInput
+    let input: LayerInput?
+    var chat: ChatUpload?
+    private var game: Arcade { input == nil ? .bba : .layer }
+    private var title: String { chat != nil ? "RemiliaNET" : game.title }
     @State private var loading = true
     @State private var failed = false
     @State private var loginHost: String?
@@ -88,14 +208,15 @@ struct LayerPane: View {
         ZStack(alignment: .topTrailing) {
             if failed {
                 VStack(spacing: 12) {
-                    Text("Layer 777 couldn’t load.")
+                    Text("\(title) couldn’t load.")
                     Button("Retry") { loginHost = nil; loading = true; failed = false }.frame(minHeight: 44)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                LayerWeb(storeID: storeID, input: input, loading: $loading, failed: $failed, loginHost: $loginHost)
+                LayerWeb(storeID: storeID, input: input, chat: chat, url: chat != nil ? ChatUpload.url : game.url!,
+                         loading: $loading, failed: $failed, loginHost: $loginHost)
                     .overlay {
                         if loading {
-                            ProgressView("Layer 777").font(.footnote.monospaced())
+                            ProgressView(title).font(.footnote.monospaced())
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(ink.bg)
                         }
                     }
@@ -114,7 +235,9 @@ struct LayerPane: View {
 
 private struct LayerWeb: UIViewRepresentable {
     let storeID: UUID
-    let input: LayerInput
+    let input: LayerInput?
+    let chat: ChatUpload?
+    let url: URL
     @Binding var loading: Bool
     @Binding var failed: Bool
     @Binding var loginHost: String?
@@ -125,31 +248,24 @@ private struct LayerWeb: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: storeID)
         config.allowsInlineMediaPlayback = true
-        // Layer's radio and screens load their players after the initiating tap.
-        config.mediaTypesRequiringUserActionForPlayback = []
-        // Layer protects the canvas, but holds can also land on the surrounding controls.
-        config.userContentController.addUserScript(WKUserScript(source: """
-            if (location.origin === '\(layerOrigin)') {
-                const style = document.createElement('style');
-                style.textContent = `
-                    #game, .hud, .hud-world {
-                        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-                    }
-                    :is(#game, .hud, .hud-world) :is(input, textarea, [contenteditable], .chat) {
-                        -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
-                    }`;
-                document.head.append(style);
-            }
-            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        if let input {
+            // Layer's radio and screens load their players after the initiating tap.
+            config.mediaTypesRequiringUserActionForPlayback = []
+            input.installScripts(in: config.userContentController)
+        } else if chat?.inline == true {
+            config.userContentController.addUserScript(WKUserScript(source: ChatUpload.focusChat,
+                injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
         let view = WKWebView(frame: .zero, configuration: config)
-        input.view = view
+        chat?.view = view
+        input?.view = view
         view.navigationDelegate = context.coordinator
         // The native pane already accounts for the keyboard and fold.
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false
         view.isOpaque = false
         view.underPageBackgroundColor = .clear
-        view.load(URLRequest(url: Arcade.layer.url!))
+        view.load(URLRequest(url: url))
         return view
     }
 
@@ -157,8 +273,7 @@ private struct LayerWeb: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        let input = coordinator.pane.input
-        if input.view === view { input.release(); input.view = nil }
+        if let input = coordinator.pane.input, input.view === view { input.release(); input.view = nil }
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
@@ -175,14 +290,18 @@ private struct LayerWeb: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            pane.input.release()
+            pane.input?.release()
+            pane.input?.gamePage = webView.url.map(LayerKey.allowsInput) == true
             pane.loading = false
             let host = webView.url?.host
-            pane.loginHost = host == Arcade.layer.url?.host ? nil : host
+            pane.loginHost = host == pane.url.host ? nil : host
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            if pane.input.mixAudio { pane.input.applyAudioMix() }
+            if let input = pane.input, input.view === webView {
+                input.applyStyle()
+                input.restoreControllerFocus()
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

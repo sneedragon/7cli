@@ -1,7 +1,7 @@
 import Foundation
 
 enum Arcade: String, Identifiable, CaseIterable {
-    case games, draw, glow, daily, layer, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
+    case games, draw, glow, daily, layer, bba, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
     case bitcorn, bitcornsurvivors, retardio, solscape
 
     init?(command: String, arguments: [Substring] = []) {
@@ -13,7 +13,11 @@ enum Arcade: String, Identifiable, CaseIterable {
             guard arguments.isEmpty else { return nil }
             name = String(command.dropFirst())
         }
-        self.init(rawValue: name == "layer777" ? "layer" : name)
+        switch name {
+        case "layer777": self = .layer
+        case "beetleboy": self = .bba
+        default: self.init(rawValue: name)
+        }
     }
 
     var id: Self { self }
@@ -29,6 +33,7 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .glow: "Glowbug"
         case .daily: "Daily Glow"
         case .layer: "Layer 777"
+        case .bba: "BeetleBoy Advance"
         case .saloon: "SALOON"
         case .radtap: "RADTAP"
         case .radzombies: "RadZombies"
@@ -48,6 +53,7 @@ enum Arcade: String, Identifiable, CaseIterable {
         switch self {
         case .games, .draw, .glow, .daily: nil
         case .layer: URL(string: "https://remilia.sevensevenseven.net/")
+        case .bba: Arcade.layer.url?.appending(path: "beetle", directoryHint: .isDirectory)
         case .bitcorn: URL(string: "https://bitcorn.lol/")
         case .bitcornsurvivors: URL(string: "https://bitcorn.survivors.lol/")
         case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")
@@ -78,7 +84,138 @@ enum LayerKey: String {
 
 enum LayerDisplay: String, Codable { case split, overlay, bubble }
 
+struct LayerHUD: Codable, Equatable {
+    enum Dock: String, Codable, CaseIterable { case auto, left, center, right }
+    var bar = Dock.auto
+    var notes = Dock.auto
+    var inset = 0
+    var positions: [String: CGPoint]?
+
+    // Only these selectors can be styled, even if the saved preferences change.
+    static let groups = [
+        "Status": ">.hud-topbar>.purse.hud-pod", "World": ">.hud-topbar>.hud-world.hud-pod",
+        "Top row": ">.hud-topbar", "Hotbar": ">.hud>.hud-console.hud-pod",
+        "Side bar": ">.hud>.hud-console>.bar",
+        "Buttons": ">.hud>.tpad", "Alerts": ">.toasts", "Events": ">.events",
+        "Stick": ">.stick:has(>canvas.base)", "Hints": ">.padhint", "Quick settings": ">.qp",
+        "Emotes": ">.hud>.emotes", "Preview": ">.hud>.peek", "Fill": ">.hud>.fill",
+        "Fishing": ">.fightrig", "Reel": ">.spindock", "Shouts": ">.shoutbar",
+        "Zone": ">.zone", "Announcement": ">.ann", "Tricks": ">.skline",
+        "Radio": ">.hud .carradio", "Throw": ">.hud .toss"
+    ]
+
+    // Tablet mode reparents the action keys from the console into the world bar.
+    static let buttons: [String: String] = {
+        let purse = ">.hud-topbar>.purse>", world = ">.hud-topbar>.hud-world>"
+        let actions = " :is(.hud-world,.hud-console)>.acts>"
+        var keys = [
+            "Menu": purse + ".menukey", "Bell": purse + ".bell", "Settings": purse + ".gear",
+            "Stars": purse + ".starkey", "Online": purse + ".count-on:not(.where)",
+            "Level": purse + ".lv", "Time": purse + ".clock", "Report": purse + ".bugkey",
+            "Effects": purse + ".fxs", "Location": purse + ".where",
+            "Map": world + "[data-act=map]", "Lights": world + "[data-act=lights]", "Players": world + ".nearby",
+            "Bag": actions + "[data-act=bag]", "Chat": actions + ".chatbtn", "Faces": actions + "[data-act=faces]",
+            "Tool": actions + ".toolkey", "Mail": actions + ".mailbtn", "Quests": actions + "[data-act=quests]",
+            "Album": actions + "[data-act=album]", "Use": ">.hud .ctx>.usekey"
+        ]
+        for n in 1...9 { keys["Slot \(n)"] = ">.hud>.hud-console>.bar>.slot[data-act=slot\(n)]" }
+        return keys
+    }()
+
+    static let targets = groups.merging(buttons) { group, _ in group }
+
+    // Moved ancestors must not establish a containing block for their fixed children.
+    static let containers = ["Status", "World", "Hotbar", "Top row", "Buttons", "Side bar"]
+    static let containerSelector = containers.compactMap { groups[$0].map { "body" + $0 } }.joined(separator: ",")
+
+    static let centered: Set<String> = [
+        "Fishing", "Reel", "Shouts", "Zone", "Announcement", "Tricks"
+    ]
+
+    func freePositions(_ scope: String) -> String {
+        guard let positions else { return "" }
+        var rules = ""
+        for name in positions.keys.sorted() {
+            guard let point = positions[name], let selector = Self.targets[name],
+                  point.x.isFinite, point.y.isFinite else { continue }
+            let x = min(1, max(0, point.x)) * 100, y = min(1, max(0, point.y)) * 100
+            let target = scope + (name == "Side bar" ? ".m-phone" : "") + selector
+            var rule = """
+            \(target){position:fixed!important;inset:auto!important;margin:0!important;
+              box-sizing:border-box!important;max-width:calc(100% - var(--seven-side,0px))!important;
+              left:calc((100% - var(--seven-side,0px)) * \(x/100))!important;top:\(y)%!important;
+            """
+            if Self.containers.contains(name) {
+                rule += """
+                margin-left:calc(var(--seven-w,0px) * \(-x/100))!important;
+                margin-top:calc(var(--seven-h,0px) * \(-y/100))!important;
+                width:\(name == "Buttons" ? "220px" : "max-content")!important;
+                """
+            } else {
+                rule += "translate:-\(x)% -\(y)%!important;"
+            }
+            if Self.buttons[name] != nil {
+                rule += "z-index:12!important;pointer-events:auto!important;"
+                if !name.hasPrefix("Slot ") { rule += "width:max-content!important;" }
+            }
+            if Self.centered.contains(name) { rule += "transform:none!important;" }
+            if name == "Alerts" {
+                rule += "width:min(220px,65%)!important;min-height:36px!important;align-items:center!important;"
+            }
+            if name == "Stick" {
+                // Layer uses the zone's bounding box for input and positions the knob itself while held.
+                rule += "width:136px!important;height:128px!important;}\(target):not(.held)>canvas{"
+                rule += "top:50%!important;left:50%!important;transform:translate(-50%,-50%)!important;"
+            }
+            rule += "}"
+            if name == "Status" && positions["World"] == nil {
+                rule += "\(scope)>.hud-topbar>.hud-world{margin-left:auto!important}"
+            }
+            // Layer combines the top corners on narrower panes. Keep its chrome on each detached pod.
+            if name == "Status" || name == "World" {
+                rule += """
+                @media (max-width:699px) {
+                  \(scope)>.hud-topbar{background:none!important;box-shadow:none!important;border:0!important;pointer-events:none!important}
+                  \(scope)>.hud-topbar>.hud-pod{background:var(--plastic)!important;border-radius:10px!important;padding:4px!important;flex:none!important}
+                }
+                """
+            }
+            if name == "Side bar" {
+                rule = "@media (orientation:landscape){\(rule)}"
+            }
+            if name == "Top row" { rule = "@media (max-width:699px){\(rule)}" }
+            rules += rule + "\n"
+        }
+        return rules
+    }
+
+    // Fractions of available travel keep both edges reachable after a resize.
+    static func position(_ frame: CGRect, in size: CGSize, by delta: CGSize = .zero) -> CGPoint {
+        func fraction(_ offset: CGFloat, _ travel: CGFloat) -> CGFloat {
+            travel > 0 ? min(1, max(0, offset / travel)) : 0
+        }
+        return CGPoint(x: fraction(frame.minX + delta.width, size.width - frame.width),
+                       y: fraction(frame.minY + delta.height, size.height - frame.height))
+    }
+
+    static func centered(_ box: CGRect, at point: CGPoint, in size: CGSize) -> CGPoint {
+        position(box, in: size, by: CGSize(width: point.x - box.midX, height: point.y - box.midY))
+    }
+
+    static func title(_ key: String, split: Bool) -> String {
+        switch key {
+        case "cover": "Cover"
+        case "flex", "hingeFlex": split ? "Flex split" : "Flex"
+        case "book": split ? "Book split" : "Book"
+        default: split ? "Side by side" : "Unfolded"
+        }
+    }
+}
+
 struct LayerProfile: Codable {
+    var fullHUD: LayerHUD?
+    var splitHUD: LayerHUD?
+
     var display: LayerDisplay = .split
     var swapped = false
     var bubble = CGPoint(x: 1, y: 0.35)
