@@ -6,9 +6,9 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ## 7CLI on iPhone & Android
 
-### iPhone and iPad · 0.1.13 build 42
+### iPhone and iPad · 0.1.13 build 46
 
-[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13/7CLI-0.1.13-build42-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
+[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13-build.46) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
 
 **[AltStore Classic source](https://raw.githubusercontent.com/sneedragon/7cli/main/ios/altstore.json)** · [Install guide](ios/README.md#altstore-classic)
 

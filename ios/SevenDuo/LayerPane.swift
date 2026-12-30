@@ -4,7 +4,95 @@ import WebKit
 
 let layerOrigin = "https://remilia.sevensevenseven.net"
 
+enum LayerRadio {
+    static let script = """
+        if (location.origin === '\(layerOrigin)') {
+            let pending, tapUntil = 0;
+            // Keep the original frame in place. Moving it to a new container reloads the stream.
+            const showPlayer = player => {
+                if (player.matches(':popover-open')) return true;
+                if (!player.showPopover || player.hasAttribute('popover')) return false;
+                const style = document.createElement('style');
+                style.textContent = `
+                    #game > .yt:popover-open {
+                        position:fixed!important; inset:0!important; margin:auto!important;
+                        width:min(94vw, 125vh, 600px)!important; height:auto!important;
+                        aspect-ratio:16/9; max-height:76vh; min-height:min(200px, 76vh);
+                        padding:0; border:0; background:black; pointer-events:auto;
+                    }
+                    #game > .yt:popover-open::backdrop { background:#0008 }
+                    #game > .yt:popover-open > .x { display:none!important }
+                    #game > .yt:popover-open > iframe:not(.tail) {
+                        position:absolute; inset:0; width:100%; height:100%; pointer-events:auto;
+                    }`;
+                const restore = () => {
+                    player.removeEventListener('toggle', closed);
+                    player.removeAttribute('popover');
+                    style.remove();
+                };
+                const closed = () => { if (!player.matches(':popover-open')) restore(); };
+                document.head.append(style);
+                player.popover = 'auto';
+                player.addEventListener('toggle', closed);
+                try { player.showPopover(); } catch {}
+                if (player.matches(':popover-open')) return true;
+                restore();
+                return false;
+            };
+            const retry = (show = false) => {
+                if (document.hidden) return 'Return to Layer to retry.';
+                if (localStorage.getItem('l777_tv') === '0') return 'Club screen off. Pick Watch along on the screen.';
+                const volume = Number(localStorage.getItem('l777_music') ?? 100);
+                if (!(volume > 0 && volume <= 100)) return 'Music muted. Raise Music in Layer controls.';
+                const off = localStorage.getItem('l777_radio') === '0' && document.querySelector('.win.tv.radio:not([hidden])');
+                if (off) return 'Map radio off. Open the radio and tap Turn on.';
+                const player = document.querySelector('#game > .yt:not([hidden])');
+                if (!player) return 'No player. If a track is listed, tap Stop watching, then Watch along.';
+                // Layer's catch-up alone skips a running player. Its own volume handler also retunes the spatial mix.
+                const slider = document.querySelector('.win.tv .row.watch input[type=range], .win.tv.radio .row input[type=range]');
+                if (slider && !slider.disabled && slider.min === '0' && slider.max === '100' &&
+                    slider.step === '5' && Number(slider.value) === volume) {
+                    slider.dispatchEvent(new Event('input', {bubbles:true}));
+                }
+                document.dispatchEvent(new Event('visibilitychange'));
+                if (!player.querySelector('iframe:not(.tail)')) return 'Player not loaded. If it stays on tuning in, reopen Layer.';
+                if (show && showPlayer(player)) return 'Music ' + volume + '%. Tap Play in the player. Tap outside to close.';
+                return 'Music ' + volume + '%. Retried. Tap the game if silent.';
+            };
+            globalThis.sevenRetryRadio = (show = false) => {
+                tapUntil = performance.now() + 15000;
+                return retry(show);
+            };
+            // An embedded player may become ready after Layer's first one-shot input listener.
+            window.addEventListener('pointerdown', event => {
+                if (!event.isTrusted || performance.now() >= tapUntil || !event.target.closest?.('#game')) return;
+                tapUntil = 0;
+                retry();
+            }, true);
+            document.addEventListener('load', event => {
+                const frame = event.target;
+                if (!frame.matches?.('#game > .yt iframe') || !frame.src || frame.src === 'about:blank') return;
+                clearTimeout(pending);
+                pending = setTimeout(() => {
+                    if (frame.isConnected) globalThis.sevenRetryRadio();
+                }, 1500);
+            }, true);
+            const audio = navigator.audioSession;
+            let interrupted = false;
+            audio?.addEventListener('statechange', () => {
+                if (audio.state === 'interrupted') interrupted = true;
+                if (interrupted && audio.state === 'active') {
+                    interrupted = false;
+                    globalThis.sevenRetryRadio();
+                }
+            });
+        }
+        """
+}
+
+#if os(iOS)
 @MainActor @Observable final class LayerInput {
+    var radioNotice: String?
     @ObservationIgnored weak var view: WKWebView?
     @ObservationIgnored var layerCSS = ""
     @ObservationIgnored var chatEditing = false
@@ -55,9 +143,12 @@ let layerOrigin = "https://remilia.sevensevenseven.net"
         """
     }
 
-    func retryRadio() {
+    func retryRadio(report: Bool = false) {
         guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
-        view.evaluateJavaScript("globalThis.sevenRetryRadio?.()", in: nil, in: .defaultClient, completionHandler: nil)
+        view.evaluateJavaScript("globalThis.sevenRetryRadio?.(\(report))", in: nil, in: .defaultClient) { [weak self, weak view] result in
+            guard report, let self, let view, self.view === view else { return }
+            radioNotice = (try? result.get() as? String) ?? "Radio unavailable. Finish joining Layer and retry."
+        }
     }
 
     func installScripts(in controller: WKUserContentController) {
@@ -67,33 +158,11 @@ let layerOrigin = "https://remilia.sevensevenseven.net"
             controller.addUserScript(WKUserScript(source: audioScript, injectionTime: .atDocumentStart,
                                                   forMainFrameOnly: true, in: .defaultClient))
         }
+        controller.addUserScript(WKUserScript(source: LayerRadio.script, injectionTime: .atDocumentEnd,
+                                              forMainFrameOnly: true, in: .defaultClient))
         // Layer protects the canvas, but holds can also land on the surrounding controls.
         controller.addUserScript(WKUserScript(source: """
             if (location.origin === '\(layerOrigin)') {
-                // Layer's own foreground handler catches up to the current track and respects its volume mix.
-                globalThis.sevenRetryRadio = () => {
-                    if (document.hidden || !document.querySelector('#game > .yt:not([hidden])') ||
-                        Number(localStorage.getItem('l777_music') ?? 100) === 0) return;
-                    document.dispatchEvent(new Event('visibilitychange'));
-                };
-                let pending;
-                document.addEventListener('load', event => {
-                    const frame = event.target;
-                    if (!frame.matches?.('#game > .yt iframe') || !frame.src || frame.src === 'about:blank') return;
-                    clearTimeout(pending);
-                    pending = setTimeout(() => {
-                        if (frame.isConnected) globalThis.sevenRetryRadio();
-                    }, 1500);
-                }, true);
-                const audio = navigator.audioSession;
-                let interrupted = false;
-                audio?.addEventListener('statechange', () => {
-                    if (audio.state === 'interrupted') interrupted = true;
-                    if (interrupted && audio.state === 'active') {
-                        interrupted = false;
-                        globalThis.sevenRetryRadio();
-                    }
-                });
                 const style = document.createElement('style');
                 style.textContent = `
                     #game, .hud, .hud-world {
@@ -315,3 +384,4 @@ private struct LayerWeb: UIViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { pane.failed = true }
     }
 }
+#endif

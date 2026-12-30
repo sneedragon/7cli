@@ -1,3 +1,13 @@
+# 7CLI for iPhone and iPad · 0.1.13 build 46
+
+**Drop a screenshot into chat.** Drag one image from the screenshot thumbnail or Photos onto the terminal or the floating chat bubble. Check the preview, add a caption if you want and tap **↑** to send it to Global Chat. You can cancel before sending. The compact photo bar uses your RemiliaNET web account.
+
+**Reach the Layer player.** Hold the 7CLI bubble and choose **Retry radio**. If Layer has a player loaded, you can tap Play or unmute it directly. Tap outside to get back to the game.
+
+**Known issue.** Some tracks can still stall on “tuning in” in both Layer and Safari. Retry radio can’t restore a player that Layer has already removed.
+
+[Download the IPA](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13-build.46) · [AltStore Classic](README.md#altstore-classic) · [Command guide](README.md#command-guide)
+
 # 7CLI for iPhone and iPad · 0.1.13 build 42
 
 Type `/mahjong` for **RemiJong**. Play Riichi Mahjong solo, join a ranked table or start a casual game with friends. `/remijong` and `/play mahjong` work too.

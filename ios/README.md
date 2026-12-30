@@ -2,7 +2,7 @@
 
 The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), part of the [7CLI repository](../README.md). Chat on [RemiliaNET](https://www.remilia.net/) and play Layer 777 on the same screen.
 
-[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13/7CLI-0.1.13-build42-unsigned.ipa) · [What’s new in build 42](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [What’s new in build 46](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
 
 <p>
   <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
@@ -91,7 +91,7 @@ Tap the controller or type `/play` or `/layer` to play [Layer 777](https://remil
 | Keep playing during alerts | Turn on **… → Play settings → Mix with alerts** to let Layer share audio with notifications and other apps. |
 | Switch apps during a song | Enable **… → Play settings → Background audio** for players that support it. This can play through Silent Mode. Layer's own volume, distance and provider restrictions still apply. Embedded YouTube tracks cannot play in the background. |
 | Float chat | Choose **Chat overlay** for a translucent, scrollable terminal over the game. **Show split** brings back both panes on wide screens. |
-| Retry silent radio | Hold the chat bubble or open **…** and choose **Retry radio**. This asks Layer to catch up to the current track. It keeps your music volume and the game's distance rules. |
+| Retry silent radio | Hold the 7CLI bubble and choose **Retry radio**. If Layer has loaded a player, tap Play or unmute there. Tap outside to return to the game. **Stop watching** in the club window means you’re already tuned in, even if the prompt below says **Watch along**. |
 | Watch a clip | Tap a photo or video in 7CLI to open it over chat. The arrows expand it on a flat screen. **×** returns to chat and leaves Layer running. |
 | Hide chat | Tap **×** to return controller input to Layer and collapse chat to the unread bubble. Drag it to move it, tap to open the overlay, or hold for controls. The cover screen starts with the bubble. |
 | Find mentions | Tap **[@1]** to read mentions and replies. Opening the list clears the Layer badge. Turn the light tap off in **Play settings → Mention haptics**. |
@@ -210,9 +210,11 @@ Tap a message to select it, or swipe right on its text to start typing a reply. 
 
 Tap an attachment or a direct photo or video link to view it in chat. Pinch or double-tap photos to zoom. Video starts on tap. Protected clips download before playback and the temporary file is removed when you close the viewer. Only RemiliaNET media loads previews automatically. Standalone Remilia post links show the post number. Hold the message and choose **Copy** for the full URL.
 
-Tap **photo +** beside the message field. The attachment bar opens in place. Use the account icon to check your RemiliaNET web account or sign in if needed. Choose the photo icon or tap **Stickers** and use the emoji keyboard in the sticker field. You can also paste an image there. Stickers send as still images.
+Drag one screenshot from its iPhone thumbnail or Photos onto chat. If chat is collapsed over Layer, drop it on the chat bubble. Add an optional caption beside the thumbnail and tap **↑** to send. The screenshot stays on your device until you tap the arrow.
 
-**Attach** uploads the preview to RemiliaNET. Check the thumbnail, type an optional caption and tap **Send** right in the bar. **×** restores your CLI text draft and reply. Those stay separate from the image. The [chat API](https://docs.remilia.net/api/endpoints#post-a-global-chat-message) accepts text and replies, so the attachment bar embeds RemiliaNET’s official message field and Send button.
+You can also tap **photo +** beside the message field. Use the account icon to check your RemiliaNET web account or sign in if needed. Choose the photo icon or tap **Stickers** and use the emoji keyboard in the sticker field. You can also paste an image there. Stickers send as still images.
+
+Photos go to Global Chat through the RemiliaNET web account signed in on this device. Use the account icon to check it before sending. **×** cancels the photo and restores your CLI draft and reply. If 7CLI can’t confirm a send, check Global Chat before trying again.
 
 The native picker shares only the selected image. 7CLI renders a still copy without the original filename or location metadata. Saving a gallery image to Photos uses a separate add-only permission.
 
@@ -257,6 +259,8 @@ swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.
 /tmp/7cli-check
 swiftc -swift-version 6 -parse-as-library SevenDuo/ChatAttachments.swift Tests/AttachmentCheck.swift -o /tmp/7cli-attachments
 /tmp/7cli-attachments
+swiftc -swift-version 6 -parse-as-library SevenDuo/LayerPane.swift Tests/RadioCheck.swift -o /tmp/7cli-radio
+/tmp/7cli-radio
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
 

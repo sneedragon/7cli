@@ -281,7 +281,10 @@ struct LayerControls: ViewModifier {
                 if next == .background && input.gamePage && !input.backgroundAudio {
                     input.view?.pauseAllMediaPlayback(completionHandler: nil)
                 }
-                if next == .active { run.refresh() }
+                if next == .active {
+                    run.refresh()
+                    if input.gamePage && !input.chatEditing { input.retryRadio() }
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in run.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in run.refresh() }
@@ -312,8 +315,19 @@ struct LayerControls: ViewModifier {
                     .accessibilityAction(.escape) { mode = nil }
                 }
             }
+            .overlay(alignment: .top) {
+                if let notice = input.radioNotice {
+                    Text(notice).font(.footnote.monospaced()).foregroundStyle(ink.text)
+                        .padding(10).background(ink.bar, in: RoundedRectangle(cornerRadius: 10))
+                        .padding().allowsHitTesting(false)
+                        .task(id: notice) {
+                            try? await Task.sleep(for: .seconds(5))
+                            if !Task.isCancelled { input.radioNotice = nil }
+                        }
+                }
+            }
             .onChange(of: input.gamePage) { _, onGame in
-                if !onGame { mode = nil }
+                if !onGame { mode = nil; input.radioNotice = nil }
             }
             .onChange(of: layout) { _, _ in
                 if mode == .move { mode = nil }

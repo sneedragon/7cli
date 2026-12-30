@@ -23,7 +23,8 @@ struct ChatView: View {
     @State private var confirmCloseLayer = false
     @State private var editingReplies = false
     @State private var viewing: Media?
-    @State private var sharingPhoto = false
+    @State private var photo: ChatPhoto?
+    private var sharingPhoto: Bool { photo != nil }
     @State private var mentions: [String] = []
     @State private var mentionChoice: String?
     @State private var hiddenSince: String?
@@ -100,7 +101,10 @@ struct ChatView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: alertCount)
         .sheet(isPresented: $editingReplies) { ReplyEditor(saved: $replies) }
         .onChange(of: sharingPhoto) { _, active in
-            if session.layerOpen && !active { layerInput.restoreControllerFocus() }
+            if session.layerOpen && !active {
+                layerInput.restoreControllerFocus()
+                layerInput.retryRadio()
+            }
             if !active { Task { await session.refresh() } }
         }
         .confirmationDialog("Close Layer 777?", isPresented: $confirmCloseLayer, titleVisibility: .visible) {
@@ -140,6 +144,8 @@ struct ChatView: View {
                 .background(ink.bg.opacity(session.layerOpen && overlay ? 0.78 : 1))
                 .contentShape(Rectangle())
                 .clipped()
+                .modifier(ChatDropTarget(enabled: !covered && !session.demo && !sharingPhoto && viewing == nil,
+                                         receive: openPhoto))
                 .offset(x: chat.minX, y: chat.minY)
                 .opacity(covered ? 0 : 1)
                 .allowsHitTesting(!covered && viewing == nil)
@@ -153,7 +159,7 @@ struct ChatView: View {
                 }
                 .onChange(of: hidden, initial: true) { _, hide in
                     if hide {
-                        sharingPhoto = false
+                        photo = nil
                         viewing = nil
                         hiddenSince = session.messages.last?.id
                         if !clean && !typing && !searching { layerInput.restoreControllerFocus() }
@@ -178,7 +184,7 @@ struct ChatView: View {
                             .allowsHitTesting(false)
                     }
                     LayerBubble(profile: profile, size: area, division: proxy.activeFold, unread: session.layerMessages(after: hiddenSince).count,
-                                mentions: mentions.count, vitals: vitals, run: run) {
+                                mentions: mentions.count, vitals: vitals, run: run, receive: openPhoto) {
                         layerMenu(profile, key: key)
                     }
                     if keyboardTop != nil {
@@ -270,10 +276,10 @@ struct ChatView: View {
                             }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(ink.bar)
                         }
                     }
-                    if sharingPhoto, let id = session.client.account?.layerStoreID {
+                    if let photo, let id = session.client.account?.layerStoreID {
                         if !terminal { Spacer(minLength: 0) }
-                        ChatAttachments(storeID: id, active: $sharingPhoto)
-                            .frame(height: min(controls.height, 244))
+                        ChatAttachments(storeID: id, photo: photo) { self.photo = nil }
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         if session.layerOpen {
                             let playing = showPad && !typing && !searching && controls.height >= 330 && controls.width >= 216
@@ -421,7 +427,7 @@ struct ChatView: View {
 
     @ViewBuilder private func layerMenu(_ profile: Binding<LayerProfile>, key: String) -> some View {
         Section("Layer 777") {
-            Button("Retry radio", systemImage: "radio") { layerInput.retryRadio() }
+            Button("Retry radio", systemImage: "radio") { layerInput.retryRadio(report: true) }
                 .disabled(!layerInput.gamePage)
             Button("Layer controls", systemImage: "slider.horizontal.3") {
                 typing = false
@@ -759,6 +765,20 @@ struct ChatView: View {
         return session.demo ? "10:\(40 + (Int(message.id) ?? 0) / 3)" : "--:--"
     }
 
+    @discardableResult private func openPhoto(_ drop: [NSItemProvider] = []) -> Bool {
+        guard !session.demo, !sharingPhoto else { return false }
+        do {
+            try session.client.prepareLayer()
+            typing = false
+            searching = false
+            photo = ChatPhoto(drop: drop)
+            return true
+        } catch {
+            session.error = error.localizedDescription
+            return false
+        }
+    }
+
     private func composer(hasKeypad: Bool, compact: Bool) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(ink.rule).frame(height: 1)
@@ -787,14 +807,7 @@ struct ChatView: View {
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { typing = true; send() }
                 if !session.demo {
-                    Button {
-                        do {
-                            try session.client.prepareLayer()
-                            typing = false
-                            searching = false
-                            sharingPhoto = true
-                        } catch { session.error = error.localizedDescription }
-                    } label: {
+                    Button { openPhoto() } label: {
                         Image(systemName: "photo.badge.plus").foregroundStyle(ink.accent)
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel("Attach photo or sticker in Global Chat")
@@ -1316,6 +1329,7 @@ private struct LayerBubble<Actions: View>: View {
     let mentions: Int
     let vitals: Bool
     let run: LayerRun
+    let receive: ([NSItemProvider]) -> Bool
     @ViewBuilder let actions: () -> Actions
     @GestureState private var drag = CGSize.zero
 
@@ -1342,11 +1356,16 @@ private struct LayerBubble<Actions: View>: View {
             .overlay(shape.strokeBorder(ink.accent, lineWidth: 1))
             .accessibilityElement(children: .combine)
         }
-        .accessibilityHint("Hold for Layer controls")
+        .accessibilityHint("Hold for Layer controls or drop a screenshot to preview it in chat")
         .contextMenu { actions() }
         .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("layerSplit"))
             .updating($drag) { value, delta, _ in delta = value.translation }
             .onEnded { profile.moveBubble(by: $0.translation, in: size) })
+        .modifier(ChatDropTarget(enabled: true) { providers in
+            guard receive(providers) else { return false }
+            profile.display = .overlay
+            return true
+        })
         .position(LayerProfile.bubbleCenter(moving.bubble, in: size, division: division))
     }
 }

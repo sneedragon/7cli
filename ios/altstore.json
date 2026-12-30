@@ -13,6 +13,15 @@
       "versions": [
         {
           "version": "0.1.13",
+          "buildVersion": "46",
+          "date": "2026-12-30T18:40:51Z",
+          "localizedDescription": "Drop a screenshot on chat or the floating bubble, preview it and add a caption. Retry radio can bring a loaded Layer player into view.",
+          "downloadURL": "https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa",
+          "size": 960686,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "0.1.13",
           "buildVersion": "42",
           "date": "2026-12-29T17:45:58Z",
           "localizedDescription": "Type /mahjong to play Riichi Mahjong in RemiJong. Find ToyBox, RemiPaint, Beetlemon and MiladyKart in /games.",
