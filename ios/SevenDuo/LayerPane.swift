@@ -4,10 +4,63 @@ import WebKit
 
 let layerOrigin = "https://remilia.sevensevenseven.net"
 
+// Only numeric fields from Layer's visible HUD cross the WebKit boundary.
+let layerCoverScript = #"""
+    if (location.origin !== origin || !['/', '/index.html'].includes(location.pathname) || document.hidden) return null;
+    function visible(node) {
+        return node?.getClientRects().length && node.checkVisibility({opacityProperty:true, visibilityProperty:true});
+    }
+    // Layer can put transparent effects canvases ahead of the game canvas.
+    // Check each visible control, not its layout wrapper or a particular canvas.
+    if (!document.querySelector('#game canvas')) return null;
+    const hud = document.querySelector('.hud-topbar .purse:not([hidden])');
+    if (!hud) return {playing:'1'};
+    const fields = {};
+    const lv = hud.querySelector('.lv');
+    const count = hud.querySelector('.count-on:not(.where)');
+    if (visible(lv)) {
+        const level = lv.textContent.trim().match(/^\D{0,15}(\d{1,6})\D{0,15}$/);
+        const bar = lv.querySelector(':scope > i')?.style.getPropertyValue('--k').trim();
+        if (level) fields.level = level[1];
+        if (/^\d{1,3}(\.\d+)?%$/.test(bar)) fields.progress = bar.slice(0, -1);
+    }
+    if (visible(count)) {
+        const online = count.textContent.trim().match(/^\D{0,15}(\d{1,6})\D{0,15}$/);
+        if (online) fields.online = online[1];
+    }
+    const event = document.querySelector('.events > button[data-k="gold"]');
+    const timer = event?.querySelector(':scope > em');
+    if (visible(timer)) {
+        const time = timer.textContent.trim().match(/(?:^|\s)(\d{1,2}:[0-5]\d)$/);
+        if (time) {
+            fields.gold = time[1];
+            fields.soon = event.classList.contains('soon') ? '1' : '0';
+        }
+    }
+    return Object.keys(fields).length ? fields : {playing:'1'};
+    """#
+
 enum LayerRadio {
     static let script = """
         if (location.origin === '\(layerOrigin)') {
             let pending, tapUntil = 0;
+            // Layer removes a failed embed. Keep only its recent error number for manual retries.
+            let errorCode = 0, errorUntil = 0;
+            window.addEventListener('message', event => {
+                if (event.origin !== 'https://www.youtube-nocookie.com' && event.origin !== 'https://www.youtube.com') return;
+                const frame = document.querySelector('#game > .yt iframe:not(.tail)');
+                if (!frame || event.source !== frame.contentWindow || typeof event.data !== 'string') return;
+                let data;
+                try { data = JSON.parse(event.data); } catch { return; }
+                const code = data?.event === 'onError' ? data.info : data?.info?.videoData?.errorCode;
+                if (Number.isInteger(code) && code > 0 && code < 1000) {
+                    errorCode = code;
+                    errorUntil = performance.now() + 60000;
+                } else if (data?.info?.playerState === 1 || (data?.event === 'onStateChange' && data.info === 1)) {
+                    errorUntil = 0;
+                }
+            }, true);
+            const lastError = () => performance.now() < errorUntil ? ' Last YouTube error ' + errorCode + '.' : '';
             // Keep the original frame in place. Moving it to a new container reloads the stream.
             const showPlayer = player => {
                 if (player.matches(':popover-open')) return true;
@@ -41,13 +94,44 @@ enum LayerRadio {
             };
             const retry = (show = false) => {
                 if (document.hidden) return 'Return to Layer to retry.';
+                const visible = el => el && !el.closest('[hidden], [aria-disabled="true"]') &&
+                    el.checkVisibility({visibilityProperty:true, opacityProperty:true});
+                const mp3 = show && [...document.querySelectorAll('.win.tv.mp3 .tv-body')].find(visible);
+                const sound = mp3 && mp3.querySelector('.keys button[data-k=sound]');
+                if (sound && !sound.classList.contains('on')) return 'MP3 is off. Tap the speaker (Listen) to hear it away from the club.';
                 if (localStorage.getItem('l777_tv') === '0') return 'Club screen off. Pick Watch along on the screen.';
                 const volume = Number(localStorage.getItem('l777_music') ?? 100);
                 if (!(volume > 0 && volume <= 100)) return 'Music muted. Raise Music in Layer controls.';
-                const off = localStorage.getItem('l777_radio') === '0' && document.querySelector('.win.tv.radio:not([hidden])');
-                if (off) return 'Map radio off. Open the radio and tap Turn on.';
+                const mapOff = localStorage.getItem('l777_radio') === '0';
                 const player = document.querySelector('#game > .yt:not([hidden])');
-                if (!player) return 'No player. If a track is listed, tap Stop watching, then Watch along.';
+                // Layer draws its start button before a failed track can drop the player.
+                // Re-selecting the already active channel redraws Now without switching tracks.
+                if (show) {
+                    const start = () => [...(mp3 || document).querySelectorAll(mp3 ? ':scope > button.main:enabled' :
+                        '.win.tv :is(.tv-body, .radio-body) > button.main:enabled')].find(button =>
+                        button.textContent.trim() === 'Tap to start audio' && visible(button) &&
+                        !(mapOff && button.closest('.radio-body')));
+                    let button = start();
+                    if (!button && sound && !player && mp3.querySelector('.scr > ul > li > a')) {
+                        const current = mp3.querySelector('.mp3-ch button.on[data-ch]:enabled');
+                        const channel = localStorage.getItem('l777_mp3ch') === 'home' ? 'home' : 'cyberia';
+                        if (visible(current) && current.dataset.ch === channel) {
+                            current.click();
+                            button = start();
+                        }
+                    }
+                    if (button) {
+                        button.click();
+                        return 'Asked Layer to start audio. Tap Play if prompted.' + lastError();
+                    }
+                    if (mp3 && !player) {
+                        if (!sound) return 'MP3 open. Select Now to see the current track.';
+                        if (!mp3.querySelector('.scr > ul > li > a')) return 'MP3 open. No track listed on this channel.';
+                        return 'MP3 open. No player for this track.' + (lastError() || ' Tap the arrow next to the song to check it.');
+                    }
+                }
+                if (!mp3 && mapOff && document.querySelector('.win.tv.radio:not([hidden])')) return 'Map radio off. Open the radio and tap Turn on.';
+                if (!player) return 'No player.' + (lastError() || ' Look for "Tap to start audio" in Layer.');
                 // Layer's catch-up alone skips a running player. Its own volume handler also retunes the spatial mix.
                 const slider = document.querySelector('.win.tv .row.watch input[type=range], .win.tv.radio .row input[type=range]');
                 if (slider && !slider.disabled && slider.min === '0' && slider.max === '100' &&
@@ -97,6 +181,14 @@ enum LayerRadio {
     @ObservationIgnored var layerCSS = ""
     @ObservationIgnored var chatEditing = false
     var gamePage = false
+
+    func readCoverHUD() async -> [String: String] {
+        guard let view, let url = view.url, LayerKey.allowsInput(url) else { return [:] }
+        let result = try? await view.callAsyncJavaScript(layerCoverScript, arguments: ["origin": layerOrigin],
+                                                         in: nil, contentWorld: .defaultClient)
+        guard self.view === view, view.url == url else { return [:] }
+        return result as? [String: String] ?? [:]
+    }
     private(set) var held = Set<LayerKey>()
     var mixAudio = UserDefaults.standard.bool(forKey: "layer.mixAudio") {
         didSet {

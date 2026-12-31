@@ -7,7 +7,6 @@ private extension Arcade {
         case .draw: ("suit.heart.fill", "Call higher or lower · first to 7", ink.alert)
         case .radops: ("target", "Team deathmatch", ink.link)
         case .bitcorn: ("sun.max.fill", "Explore Shuck County", ink.palette[2])
-        case .bitcornsurvivors: ("leaf.fill", "Survive the farm", ink.accent)
         case .retardio: ("bolt.shield.fill", "Survive the swarm", ink.alert)
         case .solscape: ("shield.fill", "Survive the waves", ink.palette[3])
         case .glow: ("ladybug.fill", "Collect the lights in 24 puzzles", ink.accent)
@@ -61,13 +60,12 @@ struct ArcadeView: View {
                             row(.draw)
                             row(.glow)
                             row(.daily)
-                            Text(offline ? "WEB GAMES · OFFLINE" : "WEB GAMES").tracking(2).padding(.top, 12)
+                            Text(offline ? "777 GAMES · OFFLINE" : "777 GAMES").tracking(2).padding(.top, 12)
                             if !offline {
                                 Text("To join a room, try /play saloon 4NHVM with your own code.")
                             }
-                            if let pin = Arcade(rawValue: pinned), pin.url != nil { row(pin) }
-                            ForEach(Arcade.allCases.filter { $0.url != nil && $0.rawValue != pinned }) { row($0) }
-                            Text(offline ? "Web games are off in the offline preview." : "Layer 777 and BeetleBoy Advance share a game login. Other web games open in Safari inside 7CLI.")
+                            ForEach(Arcade.webGames(pinned: pinned)) { row($0) }
+                            Text(offline ? "Web games are off in the offline preview." : "Layer 777 opens beside chat. Other games open in Safari inside 7CLI.")
                                 .padding(.top, 6)
                         }.foregroundStyle(ink.dim).font(.caption.monospaced())
                             .frame(maxWidth: 540).padding()

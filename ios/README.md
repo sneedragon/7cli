@@ -2,7 +2,7 @@
 
 The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), part of the [7CLI repository](../README.md). Chat on [RemiliaNET](https://www.remilia.net/) and play Layer 777 on the same screen.
 
-[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [What’s new in build 46](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
+[Unsigned IPA · build 46](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [What’s new in build 59](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
 
 <p>
   <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
@@ -13,6 +13,8 @@ The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), par
 These simulator previews use fictional chat and fixed viewport sizes. Tap **Try offline preview** to explore the same sample conversation. The preview never connects to chat or sends anything.
 
 ## Install
+
+Build 59 is available from source in Xcode. The unsigned IPA and AltStore Classic source currently offer build 46.
 
 ### AltStore Classic
 
@@ -73,6 +75,38 @@ Enter `/games` to browse the arcade. The controller opens Layer 777 directly whe
 - `/glow` opens Glowbug, a solo puzzle you can also play from the BeetleGame cooldown panel or offline preview. Swipe or tap an arrow to slide until you hit a wall. Pick up every light. Par is the fewest moves possible. Hint highlights the first move of a shortest route from your current position. Tap the board number to switch puzzles or see your best scores.
 - `/daily` or `/play daily` opens Daily Glow. A new rotation or reflection of a Glowbug puzzle is available each day at 00:00 UTC. Finish on consecutive days to build your streak. Replaying improves your best without adding an extra day. Daily progress is saved separately from the regular boards.
 
+### Duo cover terminal
+
+On an unfolded iPhone Duo with iOS 27.1 or later, tap **Outer** beside the beetle and confirm camera access. Tap it again to stop. In Layer, hold the chat bubble and choose **Turn on Outer** or **Turn off Outer**. Narrow chat panes put the same switch under **…**.
+
+Tap the gear beside **Outer**, open **… → Outer settings**, or hold the Layer bubble and choose **Outer settings**. Selecting a page previews it inside, even with the camera off. Tap **Enable camera and cover** to start. Anyone facing you can read the cover.
+
+While playing Layer, hold the chat bubble and choose **Outer settings → Layer → Show Layer on cover**. For chat and stats together, choose **Auto**. The live strip shows your level and XP above public chat. A Golden Beetle countdown takes the place of the online count during an event. Choose **Chat** to hide the strip.
+
+The Layer page shows your profile photo and handle above your live level, XP bar, online count and active play time. **777 totals** shows public counts for quests, beetles caught, fish and badges. These refresh every two minutes and may trail the game. When the Golden Beetle timer appears in the game, the cover shows how long until it lands or how long is left to catch it.
+
+Layer and Auto read visible numbers from the in-game status bar and event timer once a second while selected or previewed in the foreground. Both leave out currency, location and inventory. Only Auto includes public chat alongside Layer stats. If the page says **Waiting for Layer**, open Layer inside 7CLI. Show the in-game status bar to bring back hidden level and XP fields.
+
+Use **More** for Play, Who, Beetle and Clock. For chat and BeetleGame together, try **More → Play** with **Compact chat**. Messages stay above a two-by-two grid of Beetle timers. **Cover theme** can match the app or use its own colors. These appearance settings apply immediately and stay on this device. XP bar and chat animations follow Reduce Motion.
+
+| Command | What appears outside |
+| --- | --- |
+| `/outer auto` or `/outer` | Your photo and handle, switching to live stats above public chat during Layer and timers during BeetleGame |
+| `/outer layer` | Your public player card, live Layer status and Golden Beetle countdown. Open the game inside 7CLI with `/layer`. |
+| `/outer play` | Public chat and four Beetle timers together. Use `/cd` inside to refresh. |
+| `/outer chat` | Recent global lines, profile photos and reaction counts with your mutes applied |
+| `/outer who` | Up to six recent speakers sharing activity on 777, with game tags and open seats. Joinable games come first. Muted speakers and invite links stay off the cover. |
+| `/outer beetle` | Level, XP, shelf count and four cooldowns. Use `/cd` inside to refresh. |
+| `/outer profile` | Your public Remilia photo and handle. If the photo is unavailable, only your handle appears. |
+| `/outer clock` | Local date and 24-hour time with a minute scale. No handles or chat. |
+| `/outer off` | Stop the camera and clear the cover |
+
+Profile and Layer use your public 777 player page. Chat, Play and Who show Remilia profile photos next to speakers, with a colored initial if a photo is missing. Muted speakers stay hidden. Photo requests use public Remilia and 777 URLs without login credentials. Photos are cached in memory and cleared on sign-out. Offline preview skips these requests.
+
+The cover starts off. When you enable it, iOS uses the rear camera and shows its camera indicator. The camera feed is never displayed. Tap **Outer** to stop. Folding or leaving the foreground pauses the camera. Returning unfolded resumes it. Signing out or restarting resets the mode to off.
+
+The outside terminal is read-only. It has no draft, sign-in prompt, private inventory or send button. 7CLI doesn't record or upload camera images. To try it without signing in, use **Try offline preview**, then **Outer settings → Chat**. Open `/cd` for sample timers.
+
 ### Layer 777 and chat
 
 <img src="screens/layer-split.png" width="100%" alt="Layer 777 sign-in on the left and the global chat prompt on the right">
@@ -91,7 +125,7 @@ Tap the controller or type `/play` or `/layer` to play [Layer 777](https://remil
 | Keep playing during alerts | Turn on **… → Play settings → Mix with alerts** to let Layer share audio with notifications and other apps. |
 | Switch apps during a song | Enable **… → Play settings → Background audio** for players that support it. This can play through Silent Mode. Layer's own volume, distance and provider restrictions still apply. Embedded YouTube tracks cannot play in the background. |
 | Float chat | Choose **Chat overlay** for a translucent, scrollable terminal over the game. **Show split** brings back both panes on wide screens. |
-| Retry silent radio | Hold the 7CLI bubble and choose **Retry radio**. If Layer has loaded a player, tap Play or unmute there. Tap outside to return to the game. **Stop watching** in the club window means you’re already tuned in, even if the prompt below says **Watch along**. |
+| Retry silent radio | Open **Now** in the MP3 player and make sure the speaker is on. Hold the 7CLI bubble and choose **Retry radio**. If the player disappeared, 7CLI can refresh the selected channel and use Layer’s **Tap to start audio** button. A recent YouTube error number may appear even after the player closes. |
 | Watch a clip | Tap a photo or video in 7CLI to open it over chat. The arrows expand it on a flat screen. **×** returns to chat and leaves Layer running. |
 | Hide chat | Tap **×** to return controller input to Layer and collapse chat to the unread bubble. Drag it to move it, tap to open the overlay, or hold for controls. The cover screen starts with the bubble. |
 | Find mentions | Tap **[@1]** to read mentions and replies. Opening the list clears the Layer badge. Turn the light tap off in **Play settings → Mention haptics**. |
@@ -117,9 +151,9 @@ The optional gamepad sits above the chat prompt. It hides when you type, collaps
 
 Quick replies are saved on this phone and shared across accounts. Use one line per button, up to 60 characters. Slash commands are disabled here.
 
-### Web games
+### 777 games
 
-Star one web game to pin it at the top of the list. Other web games open in Safari inside 7CLI. Web games need a live session and internet.
+The web section of `/games` features games from [777](https://sevensevenseven.net/). Star one to pin it at the top. Layer opens beside chat. The others open in Safari inside 7CLI.
 
 | Game | Command | Room code |
 | --- | --- | --- |
@@ -132,14 +166,9 @@ Star one web game to pin it at the top of the list. Other web games open in Safa
 | SALOON | `/play saloon` | Yes |
 | SPIDERTAG | `/play spidertag` | Yes |
 | RadZombies | `/play radzombies` | Yes |
-| RadOps | `/play radops` | Yes |
 | RadPayne | `/play radpayne` | |
 | RADTAP | `/play radtap` | |
 | SHITBOX | `/play shitbox` | |
-| Bitcorn | `/play bitcorn` | |
-| Bitcorn Survivors | `/play bitcornsurvivors` | |
-| Retardio Survivors | `/play retardio` | |
-| Solscape Survivors | `/play solscape` | |
 
 For a room, add the five-character code after the game name, as in `/play saloon 4NHVM`. Use your friend's actual code. The command opens the game's invite URL without posting to chat. Availability depends on the host.
 
@@ -147,7 +176,7 @@ Glowbug saves your current board and personal bests on this device across accoun
 
 ## BeetleGame
 
-Tap the beetle next to the controller and choose **BeetleBoy Advance**, or enter `/bba`. The same game is in `/games` and opens with `/beetleboy` or `/play bba`. Browse recipes, craft and check the Beetledex in [Sneed’s hosted game](https://remilia.sevensevenseven.net/beetle/). **Done** returns to the screen you came from. The native panel refreshes your cooldowns and inventory when you return to it.
+Tap the beetle next to the controller and choose **BeetleBoy Advance**, or enter `/bba`. You can also use `/beetleboy` or `/play bba`. Browse recipes, craft and check the Beetledex in [Sneed’s hosted game](https://remilia.sevensevenseven.net/beetle/). **Done** returns to the screen you came from. The native panel refreshes your cooldowns and inventory when you return to it.
 
 BeetleBoy Advance shares Layer’s website data for this 7CLI account. If prompted, sign in on RemiliaNET. Signing out of 7CLI clears the shared game session. [BeetleBoy Advance on GitHub](https://github.com/sneedragon/beetleboy-advance)
 
@@ -240,7 +269,7 @@ While you're scrolled up, **@** beside the down arrow jumps to the next unread m
 | `/mentions` | Read mentions and replies in loaded chat, including ones you've already seen. |
 | `/who` | [Recent speakers, game activity, open seats and Join links](#whos-playing) |
 | `/older` | Fetch the previous page when available |
-| `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
+| `/presence on` or `/presence off` | Show or hide your public 7CLI tag and active count on 777. Repeat `/presence on` to refresh an enabled tag. Layer can take a minute to show the change. |
 | `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |
 | `/logout` | Confirm sign-out for this phone |
 

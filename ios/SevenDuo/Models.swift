@@ -98,6 +98,15 @@ struct Locations: Decodable {
 struct Author: Decodable, Equatable {
     let handle: String?
     let username: String?
+    let avatar_url: String?
+
+    enum Keys: CodingKey { case handle, username, avatar_url }
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        handle = try fields.decodeIfPresent(String.self, forKey: .handle)
+        username = try fields.decodeIfPresent(String.self, forKey: .username)
+        avatar_url = try? fields.decode(String.self, forKey: .avatar_url)
+    }
 }
 
 struct Reaction: Decodable, Equatable {
@@ -147,6 +156,7 @@ struct Media: Decodable, Equatable {
 struct Message: Decodable, Identifiable, Equatable {
     let id: String
     let handle: String
+    let avatar: String?
     let text: String
     let date: Date?
     let reply: String?
@@ -187,6 +197,7 @@ struct Message: Decodable, Identifiable, Equatable {
         id = messageID
         let author = try box.decodeIfPresent(Author.self, forKey: .author)
         handle = (author?.handle ?? author?.username ?? "unknown").lowercased()
+        avatar = author?.avatar_url
         text = try box.decodeIfPresent(String.self, forKey: .text) ?? ""
         reply = identifier(.reply_to_id)
         reactions = (try box.decodeIfPresent([Reaction].self, forKey: .reactions) ?? []).filter { $0.count > 0 }
@@ -286,6 +297,99 @@ func outgoingText(_ input: String) throws -> String {
     case "/shrug": return (rest.isEmpty ? "" : rest + " ") + "¯\\_(ツ)_/¯"
     default: throw ChatError.command
     }
+}
+
+enum OuterMode: String, CaseIterable, Identifiable {
+    case auto, layer, play, chat, who, beetle, profile, clock, off
+    static let mainPages: [Self] = [.auto, .layer, .chat, .profile]
+    static let morePages: [Self] = [.play, .who, .beetle, .clock]
+    var id: String { rawValue }
+    var showsTimers: Bool { self == .play || self == .beetle }
+    var showsLayerHUD: Bool { self == .layer || self == .auto }
+
+    var detail: String {
+        switch self {
+        case .auto: "Layer stats above public chat, timers in BeetleGame, your profile elsewhere."
+        case .layer: "Your Remilia photo, handle and public 777 totals with live Layer level, XP and events."
+        case .play: "Public chat and all four Beetle timers together."
+        case .chat: "Public chat with Remilia photos and reactions. Mutes apply."
+        case .who: "Recent speakers with 777 activity and Remilia photos. Joinable games first."
+        case .beetle: "Level, XP, shelf count and cooldowns."
+        case .profile: "Your public Remilia photo and handle from 777."
+        case .clock: "Local time and date. No names or messages."
+        case .off: "Cover and camera off."
+        }
+    }
+
+    static let supported: Bool = {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if #available(iOS 27.1, *) {
+            var device = utsname()
+            guard uname(&device) == 0 else { return false }
+            return withUnsafeBytes(of: device.machine) {
+                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) == "iPhone19,4"
+            }
+        }
+        #endif
+        return false
+    }()
+}
+
+struct LayerSnapshot: Equatable {
+    let level: Int?
+    let progress: Double?
+    let online: Int?
+    let golden: String?
+    let upcoming: Bool
+    let elapsed: Int
+
+    init?(_ fields: [String: String], elapsed: Int) {
+        func number(_ key: String) -> Int? {
+            guard let n = fields[key].flatMap(Int.init), (0...999_999).contains(n) else { return nil }
+            return n
+        }
+        let level = number("level")
+        self.level = level
+        online = number("online")
+        let percent = fields["progress"].flatMap(Double.init)
+        progress = percent.flatMap { level != nil && (0...100).contains($0) ? $0 : nil }
+        golden = fields["gold"].flatMap { $0.wholeMatch(of: /[0-9]{1,2}:[0-5][0-9]/) == nil ? nil : $0 }
+        upcoming = fields["soon"] == "1"
+        self.elapsed = elapsed
+        guard level != nil || online != nil || golden != nil || fields["playing"] == "1" else { return nil }
+    }
+}
+
+// Only values that can be shown to someone facing the outside of the phone.
+enum OuterContent: Equatable {
+    struct LayerCard: Equatable {
+        let handle: String
+        let picture: CGImage?
+        let totals: [String: Int]
+        static let counters = ["Quests", "Beetles caught", "Fish", "Badges"]
+    }
+    struct Player: Equatable {
+        let handle, badge, details: String
+        var picture: CGImage?
+    }
+    struct Line: Equatable, Identifiable {
+        let id, handle, text, reactions: String
+        var picture: CGImage?
+
+        init(_ message: Message) {
+            id = message.id
+            handle = message.handle
+            text = String(message.summary.prefix(160))
+            reactions = message.reactions.prefix(5).map { "\($0.emoji) \($0.count)" }.joined(separator: "  ")
+        }
+    }
+    case chat([Line], layer: LayerSnapshot? = nil)
+    case layer(LayerSnapshot?, card: LayerCard? = nil)
+    case play([Line], timers: [BeetleAction: Date]?)
+    case who([Player], until: Date)
+    case clock
+    case profile(String, picture: CGImage? = nil)
+    case beetle(level: Int?, xp: Int?, shelf: Int?, timers: [BeetleAction: Date]?)
 }
 
 enum TerminalTheme: String, CaseIterable {
@@ -402,12 +506,14 @@ struct CommandTip: Identifiable {
             .init("/unmute", "Show a speaker again.", "/unmute ~iris"),
             .init("/muted", "See muted speakers and tap a name to unmute.", opens: true)
         ]),
-        ("Your terminal", [
+        ("Your terminal", (OuterMode.supported ? [
+            CommandTip("/outer", "Duo cover. Choose auto, layer, play, chat, who, beetle, profile, clock or off. Requires the camera while active.", "/outer layer")
+        ] : []) + [
             .init("/theme", "Preview Remilia, Classic, Sakura, Amber, Ice and OLED. Change chat size or hide timestamps.", "/theme amber", opens: true),
             .init("/presence", "Show your public 7CLI tag on 777 with on. Hide it with off. This phone remembers your choice per account.", "/presence off"),
             .init("/logout", "Ask to sign out of 777 on this phone.")
         ]),
-        ("Web games", Arcade.allCases.filter { $0.url != nil }.map {
+        ("777 games", Arcade.webGames.map {
             if $0 == .layer {
                 return CommandTip("/play layer", "Play Layer 777 with chat. Use … for Game first, Flex split, overlay or screenshot mode. Hold the bubble for controls. ↵ quick replies send immediately. Also /layer777.", "/layer")
             }

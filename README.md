@@ -6,9 +6,11 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ## 7CLI on iPhone & Android
 
-### iPhone and iPad · 0.1.13 build 46
+### iPhone and iPad · 0.1.13 build 59 (source)
 
-[Download the unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [Release notes](https://github.com/sneedragon/7cli/releases/tag/mobile-v0.1.13-build.46) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
+On an unfolded Duo, tap **Outer** to show live Layer stats above public chat. Use the gear to preview [cover pages](ios/README.md#duo-cover-terminal). Outer is optional and requires iOS 27.1 or later and camera access.
+
+[Unsigned IPA · build 46](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.46/7CLI-0.1.13-build46-unsigned.ipa) · [What’s new in build 59](ios/RELEASES.md) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
 
 **[AltStore Classic source](https://raw.githubusercontent.com/sneedragon/7cli/main/ios/altstore.json)** · [Install guide](ios/README.md#altstore-classic)
 
@@ -35,6 +37,7 @@ Drag the divider to resize the game. Tap **×** to hide chat and the bubble to b
 | `/mahjong` | Play Riichi Mahjong in RemiJong, solo or with friends. |
 | `/cd` | Open BeetleGame. |
 | `/bba` | Open BeetleBoy Advance for crafting and the Beetledex. |
+| `/outer` | Show the read-only terminal on an unfolded Duo. |
 | `/mentions` | Find mentions and replies. Tap a message to jump to it in chat. |
 | `/who` | See active rooms and open seats. Tap **[join]** to enter. |
 | `/help saloon` | Find the game and see how to join a table. |

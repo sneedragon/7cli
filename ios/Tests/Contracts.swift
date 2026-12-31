@@ -55,7 +55,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         else { respond(e) }
     }
     private func respond(_ e: Exchange) {
-        let png = e.path.hasSuffix(".png")
+        let png = request.url?.pathExtension == "png"
         let mime = png ? "image/png" : e.path.hasSuffix(".mp4") ? "video/mp4" : "application/json"
         client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: e.status,
             httpVersion: nil, headerFields: ["Content-Type": mime])!, cacheStoragePolicy: .notAllowed)
@@ -300,7 +300,14 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         loss.call(higher: false)
         loss.call(higher: true)
         precondition(loss.finished && !loss.won && loss.index == 2 && loss.misses == 2)
-        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 18)
+        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 17)
+        let listed = Arcade.webGames
+        precondition(Set(listed.compactMap(\.url)).count == 12 && listed.count == 12)
+        for stale in ["bitcornsurvivors", "bitcorn", "retardio", "solscape", "radops", "bba"] {
+            precondition(Arcade.webGames(pinned: stale) == listed)
+        }
+        let pinned = Arcade.webGames(pinned: "saloon")
+        precondition(pinned.first == .saloon && pinned.count == listed.count && Set(pinned) == Set(listed))
         for (game, address) in [(Arcade.remijong, "jong.zorp.it/"), (.toybox, "toybox.zorp.it/"),
                                (.remipaint, "remipaint.net/"), (.beetlemon, "www.miladyspace.com/beetlemon/"),
                                (.miladykart, "www.miladyspace.com/miladykart/")] {
@@ -311,7 +318,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(Arcade.bba.url?.absoluteString == "https://remilia.sevensevenseven.net/beetle/")
         precondition(Arcade.allowsLayerNavigation(Arcade.bba.url!))
         precondition(GameRoom(.bba, code: "4NHVM") == nil)
-        precondition(Arcade.bitcornsurvivors.url?.host == "bitcorn.survivors.lol")
+        precondition(Arcade(command: "/play", arguments: ["bitcornsurvivors"]) == nil)
         precondition(Arcade.saloon.url?.host == "saloon.cards")
         for address in ["https://remilia.sevensevenseven.net/chat/", "https://www.remilia.net/oidc/"] {
             precondition(Arcade.allowsLayerNavigation(URL(string: address)!))
@@ -410,6 +417,142 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         defer { preferences.removePersistentDomain(forName: suite) }
         preferences.register(defaults: ["presence.tester": true])
         let s = Session(client: client, restore: false, preferences: preferences)
+        let outer = Session(client: client, restore: false, preferences: preferences)
+        outer.handle = "Iris"
+        let playerPath = "/api/player/iris"
+        q.add([
+            .init(playerPath, nil, #"{"handle":"iris","picture":"https://sevensevenseven.net/face/iris.png?v=42","games":[{"id":"other","stats":{"Fish":777}},{"id":"layer777","stats":{"Fish":3,"Quests":7,"Beetles caught":0,"Badges":-1,"private":42}}]}"#),
+            .init("/face/iris.png?v=42", nil, png),
+        ])
+        await outer.loadOuterPicture()
+        guard case .profile("Iris", let portrait?) = outer.outerContent(for: .auto) else { preconditionFailure() }
+        precondition(portrait.width == 480 && outer.outerContent(for: .profile) == .profile("Iris", picture: portrait))
+        guard case .layer(nil, let card?) = outer.outerContent(for: .layer) else { preconditionFailure() }
+        precondition(card.picture == portrait && card.totals == ["Fish":3, "Quests":7, "Beetles caught":0])
+        await outer.logout()
+        outer.handle = "Iris"
+        precondition(outer.outerContent(for: .profile) == .profile("Iris"))
+        for invalid in [
+            #"{"handle":"other","picture":"https://sevensevenseven.net/face/other.webp"}"#,
+            #"{"handle":"iris","picture":"https://sevensevenseven.net.example.org/face/iris.webp"}"#,
+            #"{"handle":"iris","picture":"https://sevensevenseven.net/face/../secret.png"}"#,
+            #"{"handle":"iris","picture":null}"#
+        ] {
+            q.add([.init(playerPath, nil, invalid)])
+            await outer.loadOuterPicture()
+            precondition(outer.outerContent(for: .profile) == .profile("Iris"))
+        }
+        await outer.logout()
+        let reader = Client(config: config) { _ in }
+        try reader.setAccount(Account(cliToken: "abc", handle: "viewer"))
+        let social = Session(client: reader, restore: false, preferences: preferences)
+        social.handle = "viewer"
+        social.setMuted("muted", true)
+        q.add([
+            .init("/cli/token", "abc", #"{"token":"test"}"#, body: ["silent":true]),
+            .init("/api/v1/global-chat/messages?limit=50", "test", #"{"messages":[{"id":1,"author":{"handle":"iris","avatar_url":"https://offsite.example/image.png"}},{"id":2,"author":{"handle":"echo"}},{"id":3,"author":{"handle":"Echo","avatar_url":"/api/v1/media/echo.png"}},{"id":4,"author":{"handle":"muted","avatar_url":"/api/v1/media/mute.png"}}]}"#),
+            .init("/api/where", nil, #"{"where":{"echo":[{"tag":"Layer"}]}}"#, body: ["handles":["echo","iris"]]),
+            .init("/api/v1/media/echo.png", nil, png),
+            .init(playerPath, nil, #"{"handle":"iris","picture":"https://sevensevenseven.net/face/iris.png"}"#),
+            .init("/face/iris.png", nil, png)
+        ])
+        await social.refresh()
+        await social.refreshTags()
+        precondition(social.outerSpeakers(preview: nil).isEmpty)
+        social.outerMode = .play
+        let people = social.outerSpeakers(preview: .who)
+        precondition(people == ["echo","iris"])
+        await social.loadOuterFaces(people)
+        await social.loadOuterFaces(people)
+        guard case .who(let users, _) = social.outerContent(for: .who),
+              case .play(let posts, _) = social.outerContent else { preconditionFailure() }
+        precondition(users.count == 1 && users[0].picture != nil && users[0].picture == posts.last?.picture)
+        precondition(posts.count == 3 && posts.allSatisfy { $0.picture != nil })
+        social.setMuted("echo", true)
+        precondition(social.outerSpeakers(preview: .who) == ["iris"])
+        q.check()
+        outer.preview()
+        await outer.loadOuterPicture()
+        q.check()
+        precondition(outer.outerContent == nil && outer.outerRequest == nil)
+        precondition(outer.outerSelection == .auto && outer.outerContent(for: .auto) == .profile("guest"))
+        precondition(outer.outerContent(for: .clock) == .clock)
+        precondition(outer.outerContent(for: .layer) == .layer(nil))
+        precondition(LayerSnapshot(["gold":"1:69", "level":"-3", "online":"private"], elapsed: 0) == nil)
+        let invalidBar = LayerSnapshot(["level":"7","progress":"101"], elapsed: 1)
+        precondition(invalidBar?.level == 7 && invalidBar?.progress == nil)
+        let playing = LayerSnapshot(["playing":"1"], elapsed: 42)
+        precondition(playing?.elapsed == 42 && playing?.level == nil && playing?.progress == nil)
+        precondition(OuterMode.allCases.filter(\.showsTimers) == [.play, .beetle])
+        let pages = OuterMode.mainPages + OuterMode.morePages
+        precondition(OuterMode.mainPages == [.auto, .layer, .chat, .profile])
+        precondition(Set(pages) == Set(OuterMode.allCases).subtracting([.off]) && Set(pages).count == pages.count)
+        precondition(OuterMode.allCases.filter(\.showsLayerHUD) == [.auto, .layer])
+        guard case let .who(players, _) = outer.outerContent(for: .who) else { preconditionFailure() }
+        precondition(players.map(\.handle) == ["canal", "cobalt", "guest"])
+        precondition(players.first?.details == "3/6 · 3 open")
+        guard case .chat = outer.outerContent(for: .chat) else { preconditionFailure() }
+        precondition(outer.outerMode == .off && outer.outerRequest == nil, "Preview must not enable the camera")
+        outer.draft = "/outer wrong"
+        await outer.submit()
+        precondition(outer.error != nil && outer.outerRequest == nil)
+        outer.draft = "/outer"
+        await outer.submit()
+        precondition(outer.outerRequest == (OuterMode.supported ? .auto : nil) && outer.outerContent == nil)
+        outer.toggleOuter()
+        precondition(outer.outerRequest == .auto && outer.outerMode == .off)
+        outer.requestOuter(.off)
+        precondition(outer.outerRequest == nil && outer.outerContent == nil)
+        outer.outerMode = .auto
+        precondition(outer.outerContent == .profile("guest"))
+        outer.layerOpen = true
+        let hud = LayerSnapshot(["level":"14","progress":"63.2","online":"12","gold":"0:57","soon":"1"], elapsed: 65)
+        precondition(hud?.level == 14 && hud?.progress == 63.2 && hud?.online == 12)
+        precondition(hud?.golden == "0:57" && hud?.upcoming == true && hud?.elapsed == 65)
+        outer.layerSnapshot = hud
+        precondition(outer.outerContent(for: .layer) == .layer(hud))
+        outer.draft = "do not show"
+        outer.error = "private error"
+        outer.query = "private search"
+        outer.setMuted("canal", true)
+        guard case let .chat(lines, strip) = outer.outerContent else { preconditionFailure() }
+        precondition(strip == hud && outer.outerContent(for: .chat) == .chat(lines, layer: nil))
+        precondition(lines.count == 12 && lines.last?.text == "deal me in")
+        precondition(!lines.contains { $0.handle == "canal" || $0.text == outer.draft })
+        precondition(lines.contains { $0.reactions == "😹 2  🤍 4" })
+        precondition(outer.outerContent(for: .play) == .play(lines, timers: nil))
+        guard case let .who(unmuted, _) = outer.outerContent(for: .who) else { preconditionFailure() }
+        precondition(unmuted.map(\.handle) == ["cobalt", "guest"])
+        outer.arcade = .bba
+        precondition(outer.outerContent == .beetle(level: nil, xp: nil, shelf: nil, timers: nil))
+        outer.arcade = nil
+        await outer.beetle()
+        guard case let .beetle(level, xp, shelf, timers) = outer.outerContent else { preconditionFailure() }
+        precondition(level == 7 && xp == 777 && shelf == 12 && timers?[.hunt] != nil)
+        precondition(outer.outerContent(for: .play) == .play(lines, timers: timers))
+        outer.requestOuter(.chat)
+        precondition(outer.outerContent == .chat(lines))
+        outer.requestOuter(.profile)
+        precondition(outer.outerContent == .profile("guest"))
+        precondition(outer.outerContent(for: .chat) == .chat(lines) && outer.outerMode == .profile)
+        outer.toggleOuter()
+        precondition(outer.outerSelection == .profile && outer.outerContent(for: .off) == nil)
+        precondition(outer.outerMode == .off && outer.outerContent == nil && outer.draft == "do not show")
+        outer.toggleOuter()
+        precondition(outer.outerRequest == .profile && outer.outerContent == nil)
+        outer.outerRequest = nil
+        outer.outerMode = .profile
+        outer.insertCommand("/outer")
+        outer.draft = "/outer off"
+        await outer.submit()
+        precondition(outer.outerContent == nil && outer.draft == "do not show")
+        outer.outerMode = .profile
+        await outer.logout()
+        precondition(outer.layerSnapshot == nil)
+        precondition(outer.outerContent == nil && outer.outerMode == .off && outer.outerRequest == nil)
+        outer.preview()
+        outer.toggleOuter()
+        precondition(outer.outerRequest == .auto && outer.outerContent == nil)
         s.layerProfiles["cover"] = bubble
         s.layerProfiles["open", default: LayerProfile()].swapped = true
         let profiles = Session(restore: false, preferences: preferences).layerProfiles
@@ -453,19 +596,20 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(!s.layerMessages(after: "6").contains { s.isMention($0) })
         s.setMuted("iris", false)
         let tips = CommandTip.matching("  ").flatMap(\.tips)
+        precondition(tips.contains { $0.id == "/outer" } == OuterMode.supported)
         precondition(Set(tips.map(\.id)).count == tips.count)
         precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/bba", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme"])
         for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
-                                  ("bitcorn survivors", "/play bitcornsurvivors"), ("SALoon", "/play saloon"),
+                                  ("SALoon", "/play saloon"),
                                   ("mahjong", "/play remijong"),
                                   ("BeetleBoy", "/bba"), ("layer 777", "/play layer"), ("/layer", "/play layer"),
                                   ("//help", "//"), ("🤍", "/react"), ("streak", "/daily")] {
             precondition(CommandTip.matching(query).flatMap(\.tips).contains { $0.id == expected })
         }
         precondition(CommandTip.matching("nothing-matches-this").isEmpty)
-        for game in Arcade.allCases where game.url != nil {
-            precondition(tips.contains { $0.id == "/play " + game.rawValue && !$0.opens })
-        }
+        precondition(CommandTip.matching("bitcorn").isEmpty)
+        let webTips = tips.filter { $0.id.hasPrefix("/play ") && !$0.opens }
+        precondition(webTips.map(\.id) == listed.map { "/play " + $0.rawValue })
         s.query = "saloon"
         s.draft = "/help dice"
         await s.submit()
@@ -674,7 +818,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.openGame(.layer)
         precondition(s.arcade == nil && s.layerOpen)
         precondition(saved?.layerStoreID == store)
-        await s.refreshLayerCooldowns()
+        await s.refreshCooldowns()
         precondition(!s.showBeetle && s.game.ticker(now: .now).contains("/claim"))
         precondition(s.game.ticker(now: Date.now.addingTimeInterval(90)) == "/cd · all ready")
         s.reply = s.messages.last
@@ -843,7 +987,14 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.layerOpen && saved?.layerStoreID != secondStore)
         s.layerOpen = false
         precondition(s.sharing)
+        q.add([.init("/cli/ping", "again", "{}", body: [:])])
+        s.insertCommand("/presence")
+        s.draft += "on"
+        await s.submit()
+        precondition(s.sharing && s.draft == "unsent")
+        q.check()
         s.sharing = false
+        await s.presence(true)
         q.check()
         q.add([
             .init("/cli/token", "again", #"{"token":"four"}"#, body: ["silent":true]),
@@ -868,6 +1019,9 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         ])
         await s.refreshTags()
         precondition(s.roster(at: .now) == ["zoe", "test"])
+        guard case let .who(roster, expiry) = s.outerContent(for: .who) else { preconditionFailure() }
+        precondition(roster.first == OuterContent.Player(handle: "zoe", badge: "RADZ", details: "1/2 · 1 open"))
+        precondition(s.outerContent(for: .who, at: expiry) == .who([], until: expiry))
         precondition(s.activity("zoe", at: Date.now.addingTimeInterval(151)).isEmpty)
         await s.refreshTags()
         precondition(s.activity("zoe").isEmpty && s.activity("test").isEmpty)

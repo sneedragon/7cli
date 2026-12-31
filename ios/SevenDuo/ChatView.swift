@@ -22,6 +22,8 @@ struct ChatView: View {
     @State private var clean = false
     @State private var confirmCloseLayer = false
     @State private var editingReplies = false
+    @State private var outerSettings = false
+    @State private var coverSelection: OuterMode?
     @State private var viewing: Media?
     @State private var photo: ChatPhoto?
     private var sharingPhoto: Bool { photo != nil }
@@ -46,11 +48,31 @@ struct ChatView: View {
     @GestureState private var dragging: CGSize = .zero
 
     var body: some View {
+        let needsTimers = phase == .active && (session.layerOpen && ticker || session.outerPage.showsTimers)
+        let selection = outerSettings ? coverSelection ?? session.outerSelection : .off
+        let needsLayer = phase == .active && session.layerOpen &&
+            (session.outerMode.showsLayerHUD || selection.showsLayerHUD)
+        let preview = session.outerPage(for: selection)
+        let needsPicture = phase == .active && (session.outerPage == .profile || preview == .profile ||
+            session.outerPage == .layer || preview == .layer)
+        let speakers = phase == .active ? session.outerSpeakers(preview: preview) : []
         GeometryReader { proxy in
             let key = LayerProfile.key(proxy.size, division: proxy.activeFold, flex: layerFlex)
             let profile = Binding(get: { session.layerProfiles[key] ?? LayerProfile() },
                                   set: { session.layerProfiles[key] = $0 })
             stage(proxy, profile: profile, key: key)
+                .background {
+                    if #available(iOS 27.1, *), OuterMode.supported, session.outerMode != .off,
+                       phase == .active, session.handle != nil {
+                        OuterTerminal(session: session, divided: proxy.activeFold != nil).allowsHitTesting(false)
+                    }
+                }
+        }
+        .alert(item: $session.outerRequest) { choice in
+            Alert(title: Text("Show /outer \(choice.rawValue) on the Duo cover?"),
+                  message: Text("\(choice.detail) People facing you can see the cover. The rear camera runs without a visible feed while unfolded and active. No recording or uploads. Tap Outer again to stop."),
+                  primaryButton: .default(Text("Enable camera and cover")) { session.outerMode = choice },
+                  secondaryButton: .cancel())
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
@@ -78,8 +100,27 @@ struct ChatView: View {
             hiddenSince = open ? session.messages.last?.id : nil
             if open { typing = false; searching = false }
         }
-        .task(id: phase == .active && session.layerOpen && ticker) {
-            if phase == .active && session.layerOpen && ticker { await session.refreshLayerCooldowns() }
+        .task(id: needsTimers) {
+            if needsTimers { await session.refreshCooldowns() }
+        }
+        .task(id: needsPicture ? session.handle : nil) {
+            guard needsPicture, !session.demo else { return }
+            while !Task.isCancelled {
+                await session.loadOuterPicture()
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+        .task(id: Set(speakers)) {
+            if !speakers.isEmpty { await session.loadOuterFaces(speakers) }
+        }
+        .task(id: needsLayer) {
+            guard needsLayer else { session.layerSnapshot = nil; return }
+            while !Task.isCancelled {
+                let fields = await layerInput.readCoverHUD()
+                guard !Task.isCancelled, session.layerOpen else { return }
+                session.layerSnapshot = LayerSnapshot(fields, elapsed: run.seconds())
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
         .onChange(of: session.messages) { old, current in
             guard session.layerOpen else { return }
@@ -100,6 +141,12 @@ struct ChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: alertCount)
         .sheet(isPresented: $editingReplies) { ReplyEditor(saved: $replies) }
+        .sheet(isPresented: $outerSettings, onDismiss: {
+            coverSelection = nil
+            if session.layerOpen { layerInput.restoreControllerFocus() }
+        }) {
+            OuterSettings(session: session, selection: $coverSelection)
+        }
         .onChange(of: sharingPhoto) { _, active in
             if session.layerOpen && !active {
                 layerInput.restoreControllerFocus()
@@ -356,7 +403,10 @@ struct ChatView: View {
     }
 
     private func toolbar(_ mode: Mode, width: CGFloat, profile: Binding<LayerProfile>, key: String) -> some View {
-        let showSearch = !session.layerOpen && width >= 320
+        let showOuter = OuterMode.supported && width >= (session.layerOpen ? 280 : 310)
+        let showSettings = showOuter && width >= (session.layerOpen ? 328 : 358)
+        let remaining = width - (showOuter ? 60 : 0) - (showSettings ? 48 : 0)
+        let showSearch = !session.layerOpen && remaining >= 320
         return HStack(spacing: 4) {
             if session.layerOpen {
                 if !mentions.isEmpty {
@@ -368,10 +418,10 @@ struct ChatView: View {
                 }
                 Spacer(minLength: 0)
             } else {
-                WindowName(title: width > 610 ? "7CLI  /  remilia.net" : "7CLI")
-                if width > 450 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
+                WindowName(title: remaining > 610 ? "7CLI  /  remilia.net" : "7CLI")
+                if remaining > 450 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
                 Spacer(minLength: 0)
-                if width >= 360 || session.status != nil || session.demo {
+                if remaining >= 360 || session.status != nil || session.demo {
                     Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
                         .foregroundStyle(ink.scheme == .light ? .white : (session.demo || session.status != nil ? ink.alert : ink.accent))
                 }
@@ -383,6 +433,24 @@ struct ChatView: View {
                 Button { choose(session.demo ? "/games" : "/play") } label: {
                     Image(systemName: "gamecontroller.fill").foregroundStyle(ink.scheme == .light ? .white : ink.link).frame(width: 44, height: 44)
                 }.accessibilityLabel(session.demo ? "Offline games" : "Play Layer 777")
+            }
+            if showOuter {
+                let enabled = session.outerMode != .off
+                Button { session.toggleOuter() } label: {
+                    Text("Outer").font(.subheadline.monospaced().bold())
+                        .frame(width: 56, height: 30)
+                        .foregroundStyle(enabled ? ink.bg : ink.scheme == .light ? .white : ink.accent)
+                        .background(enabled ? ink.accent : Color.clear, in: .rect(cornerRadius: 6))
+                        .frame(height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Outer display")
+                .accessibilityValue(session.outerMode.rawValue)
+                .accessibilityHint(enabled ? "Stop camera and cover" : "Review camera access and enable the cover")
+                if showSettings {
+                    Button { outerSettings = true } label: {
+                        Image(systemName: "gearshape").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Outer settings")
+                }
             }
             Button { choose("/cd") } label: {
                 Image(systemName: "ant.fill").foregroundStyle(ink.scheme == .light ? .white : ink.accent).frame(width: 44, height: 44)
@@ -397,10 +465,12 @@ struct ChatView: View {
             }
             Menu {
                 if session.layerOpen { layerMenu(profile, key: key) }
+                else if !showOuter { outerShortcut }
                 if !showSearch {
                     Button("Search chat", systemImage: "magnifyingglass") { openingSearch = true }
                 }
                 Button("Themes & chat style", systemImage: "paintpalette") { session.showTheme = true }
+                if !session.layerOpen { outerSettingsButton }
                 Button("Command guide", systemImage: "terminal") { session.showHelp = true }
                 Button("Mentions and replies", systemImage: "at") { session.showMentions = true }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
@@ -425,8 +495,24 @@ struct ChatView: View {
         .padding(.leading, 14).padding(.trailing, 3).background { WindowBar() }
     }
 
+    @ViewBuilder private var outerSettingsButton: some View {
+        if OuterMode.supported {
+            Button("Outer settings", systemImage: "gearshape") { outerSettings = true }
+        }
+    }
+
+    @ViewBuilder private var outerShortcut: some View {
+        if OuterMode.supported {
+            Button(session.outerMode == .off ? "Turn on Outer" : "Turn off Outer", systemImage: "rectangle.portrait") {
+                session.toggleOuter()
+            }
+        }
+    }
+
     @ViewBuilder private func layerMenu(_ profile: Binding<LayerProfile>, key: String) -> some View {
         Section("Layer 777") {
+            outerShortcut
+            outerSettingsButton
             Button("Retry radio", systemImage: "radio") { layerInput.retryRadio(report: true) }
                 .disabled(!layerInput.gamePage)
             Button("Layer controls", systemImage: "slider.horizontal.3") {

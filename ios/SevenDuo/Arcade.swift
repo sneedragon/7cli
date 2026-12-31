@@ -4,7 +4,18 @@ enum Arcade: String, Identifiable, CaseIterable {
     case games, draw, glow, daily, layer, bba
     case remijong, toybox, remipaint, beetlemon, miladykart
     case saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
-    case bitcorn, bitcornsurvivors, retardio, solscape
+    case bitcorn, retardio, solscape
+
+    // Only games listed on 777. Older shortcuts and BeetleBoy still open directly.
+    static let webGames: [Arcade] = [
+        .layer, .remijong, .toybox, .remipaint, .beetlemon, .miladykart,
+        .saloon, .radtap, .radzombies, .radpayne, .shitbox, .spidertag
+    ]
+
+    static func webGames(pinned: String) -> [Arcade] {
+        guard let pin = webGames.first(where: { $0.rawValue == pinned }) else { return webGames }
+        return [pin] + webGames.filter { $0 != pin }
+    }
 
     init?(command: String, arguments: [Substring] = []) {
         let name: String
@@ -30,7 +41,6 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .draw: "Seven Draw"
         case .radops: "RadOps"
         case .bitcorn: "Bitcorn"
-        case .bitcornsurvivors: "Bitcorn Survivors"
         case .retardio: "Retardio Survivors"
         case .solscape: "Solscape Survivors"
         case .glow: "Glowbug"
@@ -67,7 +77,6 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .remipaint: URL(string: "https://remipaint.net/")
         case .beetlemon, .miladykart: URL(string: "https://www.miladyspace.com/\(rawValue)/")
         case .bitcorn: URL(string: "https://bitcorn.lol/")
-        case .bitcornsurvivors: URL(string: "https://bitcorn.survivors.lol/")
         case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")
         case .saloon: URL(string: "https://saloon.cards/")
         default: URL(string: "https://\(rawValue).vyvanse.beer/")

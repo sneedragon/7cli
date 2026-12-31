@@ -72,9 +72,44 @@ final class Client {
 
     func restore() throws { account = try SecureAccount.read() }
 
+    func publicCard(for handle: String) async throws -> OuterContent.LayerCard? {
+        struct Game: Decodable {
+            let id: String
+            let stats: [String: Int]
+            enum Keys: CodingKey { case id, stats }
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: Keys.self)
+                id = try fields.decode(String.self, forKey: .id)
+                stats = (try? fields.decode([String: Int].self, forKey: .stats)) ?? [:]
+            }
+        }
+        struct Player: Decodable { let handle: String; let picture: String?; let games: [Game]? }
+        let name = handle.lowercased()
+        guard name.range(of: #"^[a-z0-9_-][a-z0-9_.-]{0,63}$"#, options: .regularExpression) != nil else { return nil }
+        let player = URL(string: "https://sevensevenseven.net/api/player/")!.appending(component: name)
+        let data = try await request(player, nil, nil)
+        let profile = try JSONDecoder().decode(Player.self, from: data)
+        guard profile.handle.lowercased() == name else { return nil }
+        let totals = profile.games?.first { $0.id == "layer777" }?.stats.filter {
+            OuterContent.LayerCard.counters.contains($0.key) && $0.value >= 0
+        } ?? [:]
+        var photo: CGImage?
+        if let picture = profile.picture,
+           picture.range(of: #"^https://sevensevenseven\.net/face/[a-zA-Z0-9_-]+\.(webp|png|jpe?g)(\?v=[a-zA-Z0-9_-]+)?$"#,
+                         options: .regularExpression) != nil, let url = URL(string: picture) {
+            try Task.checkCancellation()
+            photo = try? await image(at: url, original: false)
+        }
+        return .init(handle: handle, picture: photo, totals: totals)
+    }
+
     // Only a tap may request the original. Automatic previews stay on Remilia hosts.
     nonisolated func chatImage(_ media: Media, original: Bool = false) async throws -> CGImage? {
         guard !original || !media.isVideo, let url = original ? media.link : media.preview else { return nil }
+        return try await image(at: url, original: original)
+    }
+
+    private nonisolated func image(at url: URL, original: Bool) async throws -> CGImage? {
         let limit = (original ? 24 : 8) * 1024 * 1024
         let (bytes, response) = try await transport.bytes(from: url)
         defer { bytes.task.cancel() }

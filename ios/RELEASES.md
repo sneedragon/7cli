@@ -1,3 +1,13 @@
+# 7CLI for iPhone and iPad · 0.1.13 build 59
+
+**Duo cover terminal.** Tap **Outer** on an unfolded Duo running iOS 27.1 or later. Auto puts live Layer stats above public chat. Open the gear to preview Layer, Chat or Profile. More has Play, Who, Beetle and Clock.
+
+Outer starts off. It needs camera permission while active. 7CLI never displays, records or uploads camera images. Anyone facing the cover can read it.
+
+**All iPhones and iPads.** The arcade now lists 12 games from 777. Use `/presence on` to refresh your tag. **Retry radio** can reconnect the selected Layer channel. Some tracks still stall in Layer and Safari.
+
+[Cover guide](README.md#duo-cover-terminal) · [Build in Xcode](README.md#xcode)
+
 # 7CLI for iPhone and iPad · 0.1.13 build 46
 
 **Drop a screenshot into chat.** Drag one image from the screenshot thumbnail or Photos onto the terminal or the floating chat bubble. Check the preview, add a caption if you want and tap **↑** to send it to Global Chat. You can cancel before sending. The compact photo bar uses your RemiliaNET web account.

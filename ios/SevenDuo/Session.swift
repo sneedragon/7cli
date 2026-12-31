@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Observation
 
 @MainActor @Observable
@@ -88,12 +89,123 @@ final class Session {
     var query = ""
     var theme = TerminalTheme(rawValue: UserDefaults.standard.string(forKey: "terminalTheme") ?? "") ?? .classic
     var showTheme = false
+    var outerMode = OuterMode.off
+    var layerSnapshot: LayerSnapshot?
+    var outerRequest: OuterMode?
+    private var lastOuterMode = OuterMode.auto
+
+    func toggleOuter() {
+        requestOuter(outerMode == .off ? lastOuterMode : .off)
+    }
+
+    func requestOuter(_ mode: OuterMode) {
+        if mode == .off || outerMode != .off {
+            if outerMode != .off { lastOuterMode = outerMode }
+            outerRequest = nil
+            outerMode = mode
+        } else {
+            outerRequest = mode
+        }
+    }
+
+    var outerSelection: OuterMode { outerMode == .off ? lastOuterMode : outerMode }
+    var outerPage: OuterMode { outerPage(for: outerMode) }
+
+    private var outerCard: OuterContent.LayerCard?
+    private var faces: [String: (image: CGImage?, expires: Date)] = [:]
+
+    func outerSpeakers(preview: OuterMode?) -> [String] {
+        guard !demo, handle != nil else { return [] }
+        var names: [String] = []
+        for mode in [outerMode, preview ?? .off] {
+            switch outerPage(for: mode) {
+            case .chat, .play: names += visibleMessages.suffix(12).reversed().map(\.handle)
+            case .who:
+                if case .who(let players, _) = outerContent(for: mode) { names += players.map(\.handle) }
+            default: break
+            }
+        }
+        var seen = Set<String>()
+        return names.filter { $0 != "unknown" && seen.insert($0).inserted }
+    }
+
+    func loadOuterFaces(_ names: [String]) async {
+        guard !demo, handle != nil else { return }
+        let id = accountID
+        if faces.count > 24 { faces = faces.filter { names.contains($0.key) } }
+        for name in names {
+            guard !Task.isCancelled, accountID == id else { return }
+            if muted.contains(name) || (faces[name]?.expires ?? .distantPast) > .now { continue }
+            var image: CGImage?
+            if let avatar = messages.last(where: { $0.handle == name })?.avatar {
+                image = try? await client.chatImage(Media(url: avatar, thumbnail_url: nil, kind: "image"))
+            }
+            if image == nil && !Task.isCancelled {
+                image = try? await client.publicCard(for: name)?.picture
+            }
+            guard !Task.isCancelled, accountID == id else { return }
+            if !muted.contains(name) {
+                faces[name] = (image, Date.now.addingTimeInterval(image == nil ? 60 : 600))
+            }
+        }
+    }
+
+    func loadOuterPicture() async {
+        guard !demo, let handle else { return }
+        let id = accountID
+        let card = try? await client.publicCard(for: handle)
+        guard !Task.isCancelled, id == accountID, self.handle == handle else { return }
+        outerCard = card
+    }
+
+    func outerPage(for mode: OuterMode) -> OuterMode {
+        guard mode == .auto else { return mode }
+        if showBeetle || arcade == .bba { return .beetle }
+        return layerOpen ? .chat : .profile
+    }
+
+    var outerContent: OuterContent? { outerContent(for: outerMode) }
+
+    func outerContent(for mode: OuterMode, at now: Date = .now) -> OuterContent? {
+        guard let handle else { return nil }
+        let page = outerPage(for: mode)
+        switch page {
+        case .layer: return .layer(layerOpen ? layerSnapshot : nil, card: outerCard)
+        case .chat, .play:
+            let lines = visibleMessages.suffix(12).map { message in
+                var line = OuterContent.Line(message)
+                line.picture = faces[message.handle]?.image
+                return line
+            }
+            if page == .chat { return .chat(lines, layer: mode == .auto ? layerSnapshot : nil) }
+            return .play(lines, timers: game.status == nil ? nil : game.deadlines)
+        case .who:
+            var players: [OuterContent.Player] = []
+            for name in roster(at: now) {
+                let games = activity(name, at: now)
+                guard let game = games.first(where: { $0.joinURL != nil }) ?? games.first else { continue }
+                players.append(.init(handle: name, badge: String((game.tag ?? "777").prefix(16)),
+                                     details: game.details(at: now), picture: faces[name]?.image))
+                if players.count == 6 { break }
+            }
+            return .who(players, until: demo ? .distantFuture : tagsFetched.addingTimeInterval(150))
+        case .clock: return .clock
+        case .profile: return .profile(handle, picture: outerCard?.picture)
+        case .beetle:
+            let info = game.status
+            return .beetle(level: info?.level, xp: info?.xp, shelf: info?.beetle_count,
+                           timers: info == nil ? nil : game.deadlines)
+        case .off, .auto: return nil
+        }
+    }
     var showHelp = false
     var helpQuery = ""
     var showWho = false
     var showMentions = false
     var arcade: Arcade?
-    var layerOpen = false
+    var layerOpen = false {
+        didSet { if !layerOpen { layerSnapshot = nil } }
+    }
     var layerProfiles: [String: LayerProfile] {
         didSet { preferences.set(try? JSONEncoder().encode(layerProfiles), forKey: "layer.profiles") }
     }
@@ -155,6 +267,7 @@ final class Session {
         guard let handle, name != handle.lowercased() else { error = "You can’t mute yourself."; return }
         if hide {
             muted.insert(name)
+            faces[name] = nil
             if reply?.handle == name { reply = nil }
         } else { muted.remove(name) }
         if !demo { preferences.set(Array(muted), forKey: "muted." + handle.lowercased()) }
@@ -210,7 +323,11 @@ final class Session {
     }
 
     private func reset() {
+        requestOuter(.off)
+        lastOuterMode = .auto
         accountID = UUID()
+        outerCard = nil
+        faces = [:]
         handle = nil
         demo = false
         sharing = false
@@ -261,11 +378,12 @@ final class Session {
     }
 
     func presence(_ active: Bool) async {
-        guard !demo, let token = client.account?.cliToken else { return }
+        guard !demo, !Task.isCancelled, !active || sharing, let token = client.account?.cliToken else { return }
+        let id = accountID
         do {
             try await client.hub(active ? "cli/ping" : "cli/leave", token: token)
         } catch {
-            if !Task.isCancelled, handle != nil { self.error = "777 couldn’t confirm the presence change." }
+            if !Task.isCancelled, id == accountID { self.error = "777 couldn’t confirm the presence change." }
         }
     }
 
@@ -403,8 +521,8 @@ final class Session {
         showBeetle = true
     }
 
-    func refreshLayerCooldowns() async {
-        guard layerOpen, !demo, handle != nil, !game.busy, !showBeetle else { return }
+    func refreshCooldowns() async {
+        guard layerOpen || outerPage.showsTimers, !demo, handle != nil, !game.busy, !showBeetle else { return }
         let id = accountID
         let previous = game.updatedAt
         do {
@@ -543,6 +661,16 @@ final class Session {
             draft = ""
             await beetle(BeetleAction(command: command))
             return
+        case "/outer":
+            guard let mode = OuterMode(rawValue: rest.isEmpty ? "auto" : rest.lowercased()) else {
+                error = "Use /outer auto, layer, play, chat, who, beetle, profile, clock or off."
+                return
+            }
+            guard mode == .off || OuterMode.supported else {
+                error = "Outer display requires an iPhone Duo with iOS 27.1 or later."
+                return
+            }
+            requestOuter(mode)
         case "/theme":
             let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
             if name.isEmpty { showTheme = true }
@@ -563,7 +691,9 @@ final class Session {
         case "/logout": confirmLogout = true
         case "/presence":
             guard !demo, ["on", "off"].contains(rest) else { error = "Use /presence on or /presence off after sign-in."; return }
-            sharing = rest == "on"
+            // Changing the switch starts the app's heartbeat. Repeating "on" must ping 777 too.
+            if sharing && rest == "on" { await presence(true) }
+            else { sharing = rest == "on" }
         default:
             if ["/r", "/reply", "/react"].contains(command) {
                 if rest.hasPrefix("~") {

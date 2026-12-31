@@ -162,7 +162,7 @@ struct BeetleAdvance: View {
             guard let storeID, session.client.account?.layerStoreID == storeID else { return }
             Task {
                 if session.showBeetle { await session.beetle() }
-                else { await session.refreshLayerCooldowns() }
+                else { await session.refreshCooldowns() }
             }
         }
     }
