@@ -6,7 +6,7 @@ Outer starts off. It needs camera permission while active. 7CLI never displays, 
 
 **All iPhones and iPads.** The arcade now lists 12 games from 777. Use `/presence on` to refresh your tag. **Retry radio** can reconnect the selected Layer channel. Some tracks still stall in Layer and Safari.
 
-[Cover guide](README.md#duo-cover-terminal) · [Build in Xcode](README.md#xcode)
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.59/7CLI-0.1.13-build59-unsigned.ipa) · [AltStore Classic](README.md#altstore-classic) · [Cover guide](README.md#duo-cover-terminal) · [Build in Xcode](README.md#xcode)
 
 # 7CLI for iPhone and iPad · 0.1.13 build 46
 
