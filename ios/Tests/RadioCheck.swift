@@ -64,6 +64,36 @@ import WebKit
                 precondition(radar["bugs"] == "6")
                 let hiddenRadar = try await cover("document.querySelector('.nearby').hidden = true;")
                 precondition(hiddenRadar == result)
+                let spin = try await cover("""
+                    document.body.insertAdjacentHTML('beforeend',
+                        '<div class="bag album"><div class="al-title"><small class="al-count">8 found</small>' +
+                        '<span class="al-count">High tide · low in 35m</span></div></div>' +
+                        '<div class="spindock"><div class="spinhud is-sweet"><span class="sd-dep" data-dep="mid">MID</span></div></div>');
+                    """)
+                precondition(spin["tide"] == "-35" && spin["depth"] == "1" && spin["cadence"] == "1")
+                let hooked = try await cover("""
+                    document.querySelector('.spindock').hidden = true;
+                    document.querySelector('.album span').textContent = 'Low tide · 5m left';
+                    document.body.insertAdjacentHTML('beforeend','<div class="fightrig"><span class="on" data-part="line">gear</span></div>');
+                    """)
+                precondition(hooked["tide"] == "5" && hooked["fight"] == "2" && hooked["depth"] == nil)
+                let catchCard = try await cover("""
+                    document.querySelector('.album').hidden = true;
+                    document.querySelector('.fightrig').hidden = true;
+                    document.body.insertAdjacentHTML('beforeend',
+                        '<div class="catch show"><b>private</b><small>Tin · 2.34 kg · sells ×1.20</small>' +
+                        '<div class="tags"><span class="morph morph-gilded">private</span></div></div>');
+                    """)
+                precondition(catchCard == result.merging(["grams":"2340", "morph":"2"]) { _, new in new })
+                let board = try await cover("""
+                    document.querySelector('.catch').hidden = true;
+                    document.body.insertAdjacentHTML('beforeend',
+                        '<div class="win fishboard"><div class="fb-derby"><div class="fb-derby-fill" style="width:64%"></div>' +
+                        '<button class="fb-derby-claim">Claim</button></div></div>');
+                    """)
+                precondition(board["derby"] == "64" && board["reward"] == "1")
+                let clear = try await cover("document.querySelector('.fishboard').hidden = true;")
+                precondition(clear == result)
                 let withEffects = try await cover("""
                     document.getElementById('game').insertAdjacentHTML('afterbegin',
                         '<div class="pass"><canvas style="opacity:0"></canvas></div>');

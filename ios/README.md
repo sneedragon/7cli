@@ -83,6 +83,10 @@ Tap the gear beside **Outer**, open **… → Outer settings**, or hold the Laye
 
 While playing Layer, hold the chat bubble and choose **Outer settings → Layer → Show Layer on cover**. For chat and stats together, choose **Auto**. The live strip shows your level and XP above public chat. A Golden Beetle countdown takes the place of the online count during an event. Choose **Chat** to hide the strip.
 
+**Fishing on Auto and Layer.** The cover follows the visible spin rod, fight and catch indicators. Watch for lure depth, high tension, catch weight and rare morphs. Open **Record Board → Derby** for progress toward the last milestone and a reward reminder. Claim rewards inside Layer.
+
+Open **Album → Tide Pools** in English to start an estimated tide countdown. You can close the Album and keep fishing. Open the tab again after the tide changes or after leaving the app. The timer uses the rounded minutes shown in Layer.
+
 The Layer page shows your profile photo and handle above your live level, XP bar, online count and active play time. **777 totals** shows public counts for quests, beetles caught, fish and badges. These refresh every two minutes and may trail the game. When the Golden Beetle timer appears in the game, the cover shows how long until it lands or how long is left to catch it.
 
 Layer and Auto read visible numbers from the in-game status bar and event timer once a second while selected or previewed in the foreground. Both leave out currency, location and inventory. Only Auto includes public chat alongside Layer stats. If the page says **Waiting for Layer**, open Layer inside 7CLI. Show the in-game status bar to bring back hidden level and XP fields.

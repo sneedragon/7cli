@@ -118,7 +118,7 @@ struct ChatView: View {
             while !Task.isCancelled {
                 let fields = await layerInput.readCoverHUD()
                 guard !Task.isCancelled, session.layerOpen else { return }
-                session.layerSnapshot = LayerSnapshot(fields, elapsed: run.seconds())
+                session.layerSnapshot = LayerSnapshot(fields, elapsed: run.seconds(), previous: session.layerSnapshot)
                 try? await Task.sleep(for: .seconds(1))
             }
         }

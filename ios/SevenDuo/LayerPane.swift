@@ -54,6 +54,43 @@ let layerCoverScript = #"""
     }
     const bugs = document.querySelector('.hud-topbar .hud-world .nearby .nb-key .nb-ct');
     if (visible(bugs) && /^\d{1,3}$/.test(bugs.textContent.trim())) fields.bugs = bugs.textContent.trim();
+    const tide = document.querySelector('.bag.album .al-title > span.al-count');
+    if (visible(tide)) {
+        const match = tide.textContent.trim().match(/^(?:Low tide · (\d{1,3})m left|High tide · low in (\d{1,3})m)$/);
+        if (match) fields.tide = match[1] || '-' + match[2];
+    }
+    const card = document.querySelector('body > .catch.show:not([hidden])');
+    const weight = card?.querySelector(':scope > small');
+    const rig = document.querySelector('body > .fightrig:not([hidden]) > span[data-part]');
+    const depth = document.querySelector('body > .spindock .spinhud .sd-dep');
+    const derby = document.querySelector('.win.fishboard .fb-derby');
+    if (visible(weight)) {
+        const match = weight.textContent.match(/(?:^| · )(\d{1,5}(?:\.\d{1,2})?) (kg|g)(?: · |$)/);
+        if (match) {
+            fields.grams = String(Math.round(Number(match[1]) * (match[2] === 'kg' ? 1000 : 1)));
+            const badge = card.querySelector('.tags .morph');
+            if (visible(badge)) {
+                const index = ['pearl','obsidian','gilded','static'].findIndex(name => badge.classList.contains('morph-' + name));
+                if (index >= 0) fields.morph = String(index);
+            }
+        }
+    } else if (visible(rig)) {
+        fields.fight = rig.parentElement.querySelector('[data-part="line"].on') ? '2' : '1';
+    } else if (visible(depth)) {
+        const band = ['top','mid','bottom'].indexOf(depth.dataset.dep);
+        if (band >= 0) {
+            fields.depth = String(band);
+            const flags = depth.parentElement.classList;
+            if (flags.contains('is-warn')) fields.cadence = '2';
+            else if (flags.contains('is-sweet')) fields.cadence = '1';
+        }
+    } else if (visible(derby)) {
+        const bar = derby.querySelector('.fb-derby-fill')?.style.width.match(/^(\d{1,3})%$/);
+        if (bar) {
+            fields.derby = bar[1];
+            if (visible(derby.querySelector('button.fb-derby-claim:enabled'))) fields.reward = '1';
+        }
+    }
     const event = document.querySelector('.events > button[data-k="gold"]');
     const timer = event?.querySelector(':scope > em');
     if (visible(timer)) {

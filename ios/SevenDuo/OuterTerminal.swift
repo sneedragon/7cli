@@ -285,15 +285,19 @@ private struct CoverPage: View {
         Spacer(minLength: 0)
     }
 
+    private func meter(_ percent: Double) -> some View {
+        Capsule().fill(ink.rule)
+            .overlay {
+                Capsule().fill(LinearGradient(colors: [ink.link, ink.accent], startPoint: .leading, endPoint: .trailing))
+                    .scaleEffect(x: percent / 100, y: 1, anchor: .leading)
+            }
+            .frame(height: 9)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.38), value: percent)
+    }
+
     private func experience(_ percent: Double) -> some View {
         HStack(spacing: 12) {
-            Capsule().fill(ink.rule)
-                .overlay {
-                    Capsule().fill(LinearGradient(colors: [ink.link, ink.accent], startPoint: .leading, endPoint: .trailing))
-                        .scaleEffect(x: percent / 100, y: 1, anchor: .leading)
-                }
-                .frame(height: 9)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.38), value: percent)
+            meter(percent)
             Text("XP \(percent, specifier: "%.1f")%").bold().fixedSize()
         }
     }
@@ -315,6 +319,17 @@ private struct CoverPage: View {
                 }
             }
             if let progress = stats.progress { experience(progress) }
+            if stats.fishing != nil || stats.tide != nil {
+                HStack(spacing: 8) {
+                    if let fish = stats.fishing {
+                        Image(systemName: "fish.fill")
+                        Text(fish.title).bold()
+                        Text(fish.value).foregroundStyle(fish.warning ? ink.alert : ink.text)
+                    }
+                    Spacer(minLength: 0)
+                    if let tide = stats.tide { Text(tide).foregroundStyle(ink.link) }
+                }.font(.system(size: 16, design: .monospaced)).foregroundStyle(ink.accent)
+            }
         }
         .font(.system(size: 18, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.65)
         .padding(14).background(ink.bar, in: .rect(cornerRadius: 12))
@@ -341,14 +356,49 @@ private struct CoverPage: View {
                 }
             }.lineLimit(1).minimumScaleFactor(0.65)
             if let progress = stats.progress { experience(progress) }
-            if let bugs = stats.bugs {
+            if let tide = stats.tide, stats.fishing == nil {
+                Label(tide, systemImage: "water.waves").foregroundStyle(ink.link)
+            } else if let bugs = stats.bugs {
                 Label("Nearby bugs · \(bugs)", systemImage: "ladybug").foregroundStyle(ink.link)
-            } else if stats.level == nil && stats.online == nil && stats.golden == nil {
+            } else if stats.level == nil && stats.online == nil && stats.golden == nil && stats.fishing == nil {
                 label("Layer connected")
                 Text("Show the in-game status bar for level and XP.").foregroundStyle(ink.dim)
             }
         }
-        if let card, !card.totals.isEmpty {
+        if let fish = stats?.fishing {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Fishing", systemImage: "fish.fill").foregroundStyle(ink.accent)
+                    Spacer()
+                    if let tide = stats?.tide { Text(tide).foregroundStyle(ink.link) }
+                }
+                HStack {
+                    Text(fish.title)
+                    Spacer()
+                    Text(fish.value).foregroundStyle(fish.warning ? ink.alert : ink.accent)
+                }.font(.title2.monospaced().bold())
+                if let percent = fish.progress {
+                    meter(Double(percent))
+                } else if let depth = fish.depth {
+                    VStack(spacing: 0) {
+                        ForEach(0..<3) { band in
+                            Rectangle().fill(band == depth ? ink.link : ink.rule).frame(height: 2)
+                                .frame(height: 18)
+                        }
+                    }
+                    .overlay {
+                        Image(systemName: "fish.fill").font(.title2)
+                            .foregroundStyle(fish.warning ? ink.alert : ink.link)
+                            .padding(.horizontal, 6).background(ink.bar)
+                            .offset(y: CGFloat(depth - 1) * 18)
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(16).background(ink.bar, in: .rect(cornerRadius: 12))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fish)
+        } else if let card, !card.totals.isEmpty {
             label("777 totals")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(OuterContent.LayerCard.counters, id: \.self) { name in
@@ -722,6 +772,10 @@ struct OuterSettings: View {
                 }
             }
             Text(mode.detail).foregroundStyle(ink.dim).fixedSize(horizontal: false, vertical: true)
+            if mode.showsLayerHUD {
+                Text("Fishing appears automatically. Open Album → Tide Pools in Layer to track the next tide change.")
+                    .font(.footnote).foregroundStyle(ink.link).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Text("Cover theme")
                 Spacer()

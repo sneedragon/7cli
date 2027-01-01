@@ -310,7 +310,7 @@ enum OuterMode: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .auto: "Layer stats above public chat, timers in BeetleGame, your profile elsewhere."
-        case .layer: "Your Remilia photo, handle and public 777 totals with live Layer level, XP and events."
+        case .layer: "Your Remilia photo, handle and public 777 totals with live Layer stats and events."
         case .play: "Public chat and all four Beetle timers together."
         case .chat: "Public chat with Remilia photos and reactions. Mutes apply."
         case .who: "Recent speakers with 777 activity and Remilia photos. Joinable games first."
@@ -351,6 +351,22 @@ struct LayerUpdates: Decodable {
 }
 
 struct LayerSnapshot: Equatable {
+    struct Fishing: Equatable {
+        let title: String
+        let value: String
+        var warning = false
+        var progress: Int?
+        var depth: Int?
+    }
+    let fishing: Fishing?
+    private let tideEnd: Int?
+    private let lowTide: Bool
+    var tide: String? {
+        guard let tideEnd, tideEnd > elapsed else { return nil }
+        let minutes = (tideEnd - elapsed + 59) / 60
+        let duration = minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h\(minutes % 60)m"
+        return lowTide ? "Low tide ~\(duration) left" : "Low tide in ~\(duration)"
+    }
     let bugs: Int?
     let level: Int?
     let progress: Double?
@@ -359,7 +375,7 @@ struct LayerSnapshot: Equatable {
     let upcoming: Bool
     let elapsed: Int
 
-    init?(_ fields: [String: String], elapsed: Int) {
+    init?(_ fields: [String: String], elapsed: Int, previous: LayerSnapshot? = nil) {
         func number(_ key: String) -> Int? {
             guard let n = fields[key].flatMap(Int.init), (0...999_999).contains(n) else { return nil }
             return n
@@ -368,12 +384,39 @@ struct LayerSnapshot: Equatable {
         self.level = level
         online = number("online")
         bugs = number("bugs").flatMap { (1...999).contains($0) ? $0 : nil }
+        if let grams = number("grams"), grams > 0 {
+            let weight = grams < 1000 ? "\(grams) g" : String(format: "%.2f kg", Double(grams) / 1000)
+            let morphs = ["Pearl", "Obsidian", "Gilded", "Static"]
+            let morph = number("morph").flatMap { morphs.indices.contains($0) ? morphs[$0] : nil }
+            fishing = Fishing(title: morph ?? "Landed", value: weight)
+        } else if let fight = number("fight"), (1...2).contains(fight) {
+            fishing = Fishing(title: "Hooked", value: fight == 2 ? "High tension" : "Fish on", warning: fight == 2)
+        } else if let depth = number("depth"), depth <= 2 {
+            let cadence = number("cadence")
+            let value = cadence == 2 ? "Warning" : cadence == 1 ? "Sweet spot" : "Lure out"
+            fishing = Fishing(title: ["Surface", "Midwater", "Bottom"][depth], value: value, warning: cadence == 2, depth: depth)
+        } else if let derby = number("derby"), derby <= 100 {
+            fishing = Fishing(title: "Derby", value: fields["reward"] == "1" ? "\(derby)% · Reward ready" : "\(derby)%", progress: derby)
+        } else {
+            fishing = nil
+        }
+        // The Album rounds up to minutes and can leave the same label on screen.
+        // Keep a deadline for this active session without extending it every poll.
+        if let minutes = fields["tide"].flatMap(Int.init), (-360...360).contains(minutes), minutes != 0 {
+            lowTide = minutes > 0
+            let end = elapsed + abs(minutes) * 60
+            tideEnd = previous?.lowTide == lowTide ? min(previous?.tideEnd ?? end, end) : end
+        } else {
+            lowTide = previous?.lowTide ?? false
+            tideEnd = previous?.tideEnd.flatMap { $0 > elapsed ? $0 : nil }
+        }
         let percent = fields["progress"].flatMap(Double.init)
         progress = percent.flatMap { level != nil && (0...100).contains($0) ? $0 : nil }
         golden = fields["gold"].flatMap { $0.wholeMatch(of: /[0-9]{1,2}:[0-5][0-9]/) == nil ? nil : $0 }
         upcoming = fields["soon"] == "1"
         self.elapsed = elapsed
-        guard level != nil || online != nil || bugs != nil || golden != nil || fields["playing"] == "1" else { return nil }
+        guard level != nil || online != nil || bugs != nil || golden != nil || fishing != nil ||
+              (fields["tide"] != nil && tide != nil) || fields["playing"] == "1" else { return nil }
     }
 }
 
