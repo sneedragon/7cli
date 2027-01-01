@@ -306,6 +306,8 @@ private struct CoverPage: View {
                 Spacer(minLength: 0)
                 if let timer = stats.golden {
                     Text(stats.upcoming ? "Gold in \(timer)" : "Gold left \(timer)").foregroundStyle(ink.palette[2])
+                } else if let bugs = stats.bugs {
+                    Text("Nearby bugs · \(bugs)").foregroundStyle(ink.link)
                 } else if let count = stats.online {
                     Text("● \(count) online").foregroundStyle(ink.link)
                 } else {
@@ -339,7 +341,9 @@ private struct CoverPage: View {
                 }
             }.lineLimit(1).minimumScaleFactor(0.65)
             if let progress = stats.progress { experience(progress) }
-            if stats.level == nil && stats.online == nil && stats.golden == nil {
+            if let bugs = stats.bugs {
+                Label("Nearby bugs · \(bugs)", systemImage: "ladybug").foregroundStyle(ink.link)
+            } else if stats.level == nil && stats.online == nil && stats.golden == nil {
                 label("Layer connected")
                 Text("Show the in-game status bar for level and XP.").foregroundStyle(ink.dim)
             }

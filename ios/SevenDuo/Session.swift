@@ -199,6 +199,7 @@ final class Session {
         }
     }
     var showHelp = false
+    var layerTool: LayerTool?
     var helpQuery = ""
     var showWho = false
     var showMentions = false
@@ -349,6 +350,7 @@ final class Session {
         fetching = false
         showTheme = false
         showHelp = false
+        layerTool = nil
         helpQuery = ""
         showWho = false
         showMentions = false
@@ -661,6 +663,9 @@ final class Session {
             draft = ""
             await beetle(BeetleAction(command: command))
             return
+        case "/patches", "/typing":
+            guard rest.isEmpty else { error = "Use \(command) without arguments."; return }
+            layerTool = LayerTool(rawValue: command)
         case "/outer":
             guard let mode = OuterMode(rawValue: rest.isEmpty ? "auto" : rest.lowercased()) else {
                 error = "Use /outer auto, layer, play, chat, who, beetle, profile, clock or off."

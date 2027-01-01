@@ -197,6 +197,13 @@ final class Client {
         return try await request(url, body, token)
     }
 
+    func layerUpdates() async throws -> LayerUpdates {
+        let data = try await request(URL(string: "https://sevensevenseven.net/api/game/layer777")!, nil, nil)
+        let feed = try JSONDecoder().decode(LayerUpdates.self, from: data)
+        guard feed.id == "layer777", feed.playing >= 0, !feed.updates.isEmpty else { throw ChatError.malformed }
+        return feed
+    }
+
     private func access() async throws -> String {
         guard let current = account else { throw ChatError.expired }
         if let bearer, bearer.expiry.timeIntervalSinceNow > 60 { return bearer.token }

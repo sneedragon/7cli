@@ -31,8 +31,39 @@ import WebKit
                     '<button class="count-on">12 online</button><button class="lv">Lv 14<i style="--k:63.2%"></i></button>' +
                     '</div></div><div class="events"><button data-k="gold"><em>0:57</em></button></div>');
                 """)
+            _ = try await view.evaluateJavaScript("""
+                document.querySelector('.purse').insertAdjacentHTML('beforeend','<button class="gear"></button>');
+                document.body.insertAdjacentHTML('beforeend',
+                    '<div class="qp" hidden><button class="all"></button></div>' +
+                    '<div class="win settings" hidden><div class="sets"><div class="tabs"><button data-tab="chat"></button></div>' +
+                    '<div class="body"><label class="row"><span class="lbl">Live typing on the fan hub</span>' +
+                    '<input type="checkbox"></label></div></div></div>');
+                document.querySelector('.gear').onclick = () => document.querySelector('.qp').hidden = false;
+                document.querySelector('.all').onclick = () => {
+                    document.querySelector('.settings').hidden = false;
+                    document.querySelector('.qp').hidden = true;
+                };
+                document.querySelector('.tabs button').onclick = () => document.body.dataset.chat = 'open';
+                void 0
+                """)
+            for _ in 0..<2 {
+                let opened = try await view.callAsyncJavaScript(layerTypingScript, arguments: ["origin":layerOrigin],
+                                                                in: nil, contentWorld: .defaultClient)
+                precondition(opened as? Bool == (origin == layerOrigin))
+                let chat = try await view.evaluateJavaScript("document.body.dataset.chat === 'open'")
+                let shared = try await view.evaluateJavaScript("document.querySelector('.settings input').checked")
+                precondition(chat as? Bool == (origin == layerOrigin) && shared as? Bool == false)
+            }
+            _ = try await view.evaluateJavaScript("document.querySelector('.settings').remove(); document.querySelector('.qp').remove()")
             if origin == layerOrigin {
                 precondition(result == ["level":"14", "progress":"63.2", "online":"12", "gold":"0:57", "soon":"0"])
+                let radar = try await cover("""
+                    document.querySelector('.hud-topbar').insertAdjacentHTML('beforeend',
+                        '<div class="hud-world"><div class="nearby"><button class="nb-key"><span class="nb-ct">6</span></button></div></div>');
+                    """)
+                precondition(radar["bugs"] == "6")
+                let hiddenRadar = try await cover("document.querySelector('.nearby').hidden = true;")
+                precondition(hiddenRadar == result)
                 let withEffects = try await cover("""
                     document.getElementById('game').insertAdjacentHTML('afterbegin',
                         '<div class="pass"><canvas style="opacity:0"></canvas></div>');

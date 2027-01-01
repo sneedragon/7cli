@@ -353,6 +353,15 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         config.protocolClasses = [Mock.self]
         var saved: Account?
         let client = Client(config: config) { saved = $0 }
+        let feed = #"{"id":"layer777","playing":12,"version":"0.162.0","updates":[{"version":"0.162.0","notes":"Old Town\nChurch","at":1798760193914}]}"#
+        q.add([.init("/api/game/layer777", nil, feed),
+               .init("/api/game/layer777", nil, feed.replacingOccurrences(of: "layer777", with: "other"))])
+        let updates = try await client.layerUpdates()
+        precondition(updates.playing == 12 && updates.updates.first?.notes == "Old Town\nChurch")
+        do {
+            _ = try await client.layerUpdates()
+            preconditionFailure("Wrong game")
+        } catch ChatError.malformed {}
         let photo = try JSONDecoder().decode(Message.self, from: Data(
             #"{"id":1,"text":"hello","media":[{"url":"/api/v1/media/full.png","thumbnail_url":"/api/v1/media/thumb.png","kind":"image"}]}"#.utf8))
         let attachment = photo.media[0]
@@ -479,6 +488,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(outer.outerContent(for: .clock) == .clock)
         precondition(outer.outerContent(for: .layer) == .layer(nil))
         precondition(LayerSnapshot(["gold":"1:69", "level":"-3", "online":"private"], elapsed: 0) == nil)
+        precondition(LayerSnapshot(["bugs":"8"], elapsed: 0)?.bugs == 8)
+        precondition(LayerSnapshot(["bugs":"1000"], elapsed: 0) == nil)
         let invalidBar = LayerSnapshot(["level":"7","progress":"101"], elapsed: 1)
         precondition(invalidBar?.level == 7 && invalidBar?.progress == nil)
         let playing = LayerSnapshot(["playing":"1"], elapsed: 42)
@@ -598,7 +609,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let tips = CommandTip.matching("  ").flatMap(\.tips)
         precondition(tips.contains { $0.id == "/outer" } == OuterMode.supported)
         precondition(Set(tips.map(\.id)).count == tips.count)
-        precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/bba", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme"])
+        precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/games", "/draw", "/daily", "/glow", "/cd", "/bba", "/inventory", "/who", "/mentions", "/find", "/muted", "/theme", "/patches", "/typing"])
         for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
                                   ("SALoon", "/play saloon"),
                                   ("mahjong", "/play remijong"),
@@ -617,6 +628,12 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.showHelp = false
         s.query = ""
         s.draft = "save this"
+        for tool in [LayerTool.typing, .patches] {
+            s.insertCommand(tool.rawValue)
+            await s.submit()
+            precondition(s.layerTool == tool && s.draft == "save this")
+            s.layerTool = nil
+        }
         s.insertCommand("/help")
         await s.submit()
         precondition(s.showHelp && s.helpQuery.isEmpty && s.draft == "save this")

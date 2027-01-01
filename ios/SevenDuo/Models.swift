@@ -335,7 +335,23 @@ enum OuterMode: String, CaseIterable, Identifiable {
     }()
 }
 
+enum LayerTool: String, Identifiable {
+    case patches = "/patches", typing = "/typing"
+    var id: String { rawValue }
+}
+
+struct LayerUpdates: Decodable {
+    struct Patch: Decodable {
+        let version, notes: String
+        let at: Int64
+    }
+    let id, version: String
+    let playing: Int
+    let updates: [Patch]
+}
+
 struct LayerSnapshot: Equatable {
+    let bugs: Int?
     let level: Int?
     let progress: Double?
     let online: Int?
@@ -351,12 +367,13 @@ struct LayerSnapshot: Equatable {
         let level = number("level")
         self.level = level
         online = number("online")
+        bugs = number("bugs").flatMap { (1...999).contains($0) ? $0 : nil }
         let percent = fields["progress"].flatMap(Double.init)
         progress = percent.flatMap { level != nil && (0...100).contains($0) ? $0 : nil }
         golden = fields["gold"].flatMap { $0.wholeMatch(of: /[0-9]{1,2}:[0-5][0-9]/) == nil ? nil : $0 }
         upcoming = fields["soon"] == "1"
         self.elapsed = elapsed
-        guard level != nil || online != nil || golden != nil || fields["playing"] == "1" else { return nil }
+        guard level != nil || online != nil || bugs != nil || golden != nil || fields["playing"] == "1" else { return nil }
     }
 }
 
@@ -489,6 +506,8 @@ struct CommandTip: Identifiable {
         ]),
         ("BeetleGame", [
             .init("/bba", "Open Sneed’s BeetleBoy Advance for recipes, crafting and the Beetledex. Shares Layer’s game login.", opens: true),
+            .init("/patches", "Read the latest Layer 777 patch notes and player count.", opens: true),
+            .init("/typing", "Find Layer’s opt-in live typing setting. 7CLI drafts stay private.", opens: true),
             .init("/cd", "Tap the beetle beside the controller to see claims, cooldowns and inventory. Also /cooldowns.", opens: true),
             .init("/inventory", "See your beetles, items, level and XP. Also /inv.", opens: true),
             .init("/claim", "Try to catch a beetle when the timer is ready."),

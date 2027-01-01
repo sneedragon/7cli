@@ -141,6 +141,11 @@ struct ChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: alertCount)
         .sheet(isPresented: $editingReplies) { ReplyEditor(saved: $replies) }
+        .sheet(item: $session.layerTool, onDismiss: {
+            if session.layerOpen { layerInput.restoreControllerFocus() }
+        }) { tool in
+            LayerToolSheet(tool: tool, session: session, input: layerInput)
+        }
         .sheet(isPresented: $outerSettings, onDismiss: {
             coverSelection = nil
             if session.layerOpen { layerInput.restoreControllerFocus() }
@@ -465,7 +470,10 @@ struct ChatView: View {
             }
             Menu {
                 if session.layerOpen { layerMenu(profile, key: key) }
-                else if !showOuter { outerShortcut }
+                else {
+                    if !showOuter { outerShortcut }
+                    layerTools
+                }
                 if !showSearch {
                     Button("Search chat", systemImage: "magnifyingglass") { openingSearch = true }
                 }
@@ -509,12 +517,18 @@ struct ChatView: View {
         }
     }
 
+    @ViewBuilder private var layerTools: some View {
+        Button("Layer updates", systemImage: "newspaper") { choose("/patches") }
+        Button("Live typing", systemImage: "text.bubble") { choose("/typing") }
+    }
+
     @ViewBuilder private func layerMenu(_ profile: Binding<LayerProfile>, key: String) -> some View {
         Section("Layer 777") {
             outerShortcut
             outerSettingsButton
             Button("Retry radio", systemImage: "radio") { layerInput.retryRadio(report: true) }
                 .disabled(!layerInput.gamePage)
+            layerTools
             Button("Layer controls", systemImage: "slider.horizontal.3") {
                 typing = false
                 searching = false
@@ -916,7 +930,7 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let commands = (session.demo ? ["/games", "/r"] : ["/play", "/r", "/games", "/bba"])
+        let commands = (session.demo ? ["/games", "/r"] : ["/play", "/r", "/games", "/bba", "/patches", "/typing"])
             + ["/help", "/mentions", "/react", "/cd", "/daily", "/draw", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(commands, count: 8)
@@ -954,6 +968,10 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
+        case "/patches", "/typing":
+            typing = false
+            searching = false
+            session.layerTool = LayerTool(rawValue: command)
         case "/play", "/games", "/glow", "/daily", "/draw", "/layer", "/bba":
             typing = false
             if let game = Arcade(command: command) { session.openGame(game) }

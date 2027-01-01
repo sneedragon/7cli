@@ -4,6 +4,30 @@ import WebKit
 
 let layerOrigin = "https://remilia.sevensevenseven.net"
 
+// Navigate to the Chat tab. Only the player can toggle draft sharing.
+let layerTypingScript = #"""
+    if (location.origin !== origin || !['/', '/index.html'].includes(location.pathname) ||
+        document.hidden || !document.querySelector('#game canvas')) return false;
+    const tab = '.win.settings:not([hidden]) .sets .tabs button[data-tab="chat"]';
+    const all = 'body > .qp:not([hidden]) > button.all';
+    if (!document.querySelector(tab)) {
+        if (!document.querySelector(all)) {
+            document.querySelector('.hud-topbar > .purse:not([hidden]) > button.gear')?.click();
+        }
+        document.querySelector(all)?.click();
+    }
+    for (let i = 0; i < 10 && !document.querySelector(tab); i++) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    const chat = document.querySelector(tab);
+    if (!chat || document.hidden) return false;
+    chat.click();
+    const labels = chat.closest('.sets').querySelectorAll('.body label.row:not([hidden]) .lbl');
+    const target = Array.from(labels).find(node => node.textContent.includes('Live typing on the fan hub'));
+    target?.scrollIntoView({block:'center'});
+    return !!target;
+    """#
+
 // Only numeric fields from Layer's visible HUD cross the WebKit boundary.
 let layerCoverScript = #"""
     if (location.origin !== origin || !['/', '/index.html'].includes(location.pathname) || document.hidden) return null;
@@ -28,6 +52,8 @@ let layerCoverScript = #"""
         const online = count.textContent.trim().match(/^\D{0,15}(\d{1,6})\D{0,15}$/);
         if (online) fields.online = online[1];
     }
+    const bugs = document.querySelector('.hud-topbar .hud-world .nearby .nb-key .nb-ct');
+    if (visible(bugs) && /^\d{1,3}$/.test(bugs.textContent.trim())) fields.bugs = bugs.textContent.trim();
     const event = document.querySelector('.events > button[data-k="gold"]');
     const timer = event?.querySelector(':scope > em');
     if (visible(timer)) {
@@ -176,11 +202,26 @@ enum LayerRadio {
 
 #if os(iOS)
 @MainActor @Observable final class LayerInput {
-    var radioNotice: String?
+    var notice: String?
     @ObservationIgnored weak var view: WKWebView?
     @ObservationIgnored var layerCSS = ""
     @ObservationIgnored var chatEditing = false
     var gamePage = false
+
+    func openTypingSettings() async {
+        guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
+        let result = try? await view.callAsyncJavaScript(layerTypingScript, arguments: ["origin": layerOrigin],
+                                                         in: nil, contentWorld: .defaultClient)
+        guard self.view === view, view.url == url else { return }
+        if result as? Bool != true { notice = "Look under All settings → Chat once you’re in the world." }
+    }
+
+    func reloadLayer() {
+        guard let view, let url = view.url, LayerKey.allowsInput(url),
+              ["/", "/index.html"].contains(url.path) else { return }
+        release()
+        view.reloadFromOrigin()
+    }
 
     func readCoverHUD() async -> [String: String] {
         guard let view, let url = view.url, LayerKey.allowsInput(url) else { return [:] }
@@ -239,7 +280,7 @@ enum LayerRadio {
         guard let view, let url = view.url, LayerKey.allowsInput(url) else { return }
         view.evaluateJavaScript("globalThis.sevenRetryRadio?.(\(report))", in: nil, in: .defaultClient) { [weak self, weak view] result in
             guard report, let self, let view, self.view === view else { return }
-            radioNotice = (try? result.get() as? String) ?? "Radio unavailable. Finish joining Layer and retry."
+            notice = (try? result.get() as? String) ?? "Radio unavailable. Finish joining Layer and retry."
         }
     }
 

@@ -4,6 +4,85 @@ import WebKit
 
 enum LayerPanel { case controls, move }
 
+struct LayerToolSheet: View {
+    @Environment(\.ink) private var ink
+    @Environment(\.dismiss) private var dismiss
+    let tool: LayerTool
+    let session: Session
+    let input: LayerInput
+    @State private var feed: LayerUpdates?
+    @State private var failed = false
+    @State private var retry = 0
+    @State private var confirmReload = false
+    @State private var webChat = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("7CLI  " + tool.rawValue).bold()
+                Spacer()
+                Button("Done") { dismiss() }.frame(minHeight: 44)
+            }.padding(.horizontal).background(ink.bar)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if tool == .typing { typing } else { patches }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+        }
+        .font(.subheadline.monospaced()).foregroundStyle(ink.text).tint(ink.accent)
+        .background(ink.bg).presentationDetents(tool == .typing ? [.medium, .large] : [.large])
+    }
+
+    @ViewBuilder private var typing: some View {
+        Text("Live typing on the fan hub").bold().foregroundStyle(ink.accent)
+        Text("If you turn this on, people on 777 and in other games can see what you type in Layer’s global chat before you send it. Your 7CLI drafts stay private.")
+        Text("Gear → All settings → Chat → Live typing on the fan hub").foregroundStyle(ink.dim)
+        if !session.demo {
+            if session.layerOpen {
+                Button("Open Layer’s Chat settings") {
+                    dismiss()
+                    Task { await input.openTypingSettings() }
+                }.disabled(!input.gamePage)
+            } else {
+                Button("Play Layer") { dismiss(); session.openGame(.layer) }
+            }
+            Button("View live chat on 777 ↗") { webChat = true }
+                .sheet(isPresented: $webChat) { Browser(url: URL(string: "https://sevensevenseven.net/chat")!) }
+        }
+    }
+
+    @ViewBuilder private var patches: some View {
+        if session.demo {
+            Text("Layer updates are unavailable in offline preview.")
+        } else if let feed {
+            Text("Layer \(feed.version) · \(feed.playing) playing").bold().foregroundStyle(ink.accent)
+            if session.layerOpen && input.gamePage {
+                Button("Reload Layer") { confirmReload = true }
+                    .confirmationDialog("Reload Layer and reconnect to the world?", isPresented: $confirmReload, titleVisibility: .visible) {
+                        Button("Reload Layer", role: .destructive) { input.reloadLayer(); dismiss() }
+                    } message: { Text("Finish your current activity first.") }
+            }
+            ForEach(feed.updates.prefix(5), id: \.at) { patch in
+                Divider().overlay(ink.rule)
+                HStack {
+                    Text("v" + patch.version).bold().foregroundStyle(ink.link)
+                    Spacer()
+                    Text(Date(timeIntervalSince1970: Double(patch.at) / 1000), style: .date).foregroundStyle(ink.dim)
+                }
+                Text(verbatim: patch.notes).lineSpacing(4)
+            }
+        } else if failed {
+            Text("Couldn’t load updates from 777.")
+            Button("Retry") { failed = false; retry += 1 }
+        } else {
+            ProgressView("Checking 777…").task(id: retry) {
+                do { feed = try await session.client.layerUpdates() }
+                catch { if !Task.isCancelled { failed = true } }
+            }
+        }
+    }
+}
+
 extension LayerHUD {
     func style(controller: Bool, reduced: Bool) -> String {
         let scope = "body:has(#game canvas)"
@@ -316,18 +395,18 @@ struct LayerControls: ViewModifier {
                 }
             }
             .overlay(alignment: .top) {
-                if let notice = input.radioNotice {
+                if let notice = input.notice {
                     Text(notice).font(.footnote.monospaced()).foregroundStyle(ink.text)
                         .padding(10).background(ink.bar, in: RoundedRectangle(cornerRadius: 10))
                         .padding().allowsHitTesting(false)
                         .task(id: notice) {
                             try? await Task.sleep(for: .seconds(5))
-                            if !Task.isCancelled { input.radioNotice = nil }
+                            if !Task.isCancelled { input.notice = nil }
                         }
                 }
             }
             .onChange(of: input.gamePage) { _, onGame in
-                if !onGame { mode = nil; input.radioNotice = nil }
+                if !onGame { mode = nil; input.notice = nil }
             }
             .onChange(of: layout) { _, _ in
                 if mode == .move { mode = nil }
@@ -514,7 +593,12 @@ private struct LayerHUDEditor: View {
     @State private var top = true
 
     private func title(_ name: String) -> String {
-        name == "Buttons" ? "Touch pad" : name
+        // Keep the original keys for saved HUD positions.
+        switch name {
+        case "Buttons": "Touch pad"
+        case "Players": "Nearby bugs"
+        default: name
+        }
     }
 
     private func names(buttons: Bool) -> [String] {

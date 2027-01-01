@@ -109,6 +109,10 @@ The outside terminal is read-only. It has no draft, sign-in prompt, private inve
 
 ### Layer 777 and chat
 
+Hold the chat bubble or open **…** for **Layer updates** (`/patches`) and **Live typing** (`/typing`). Check the latest five patches and player count from 777. Choose **Reload Layer** and confirm to reconnect to the world.
+
+Use **Live typing** to open Layer’s Chat settings. If you enable **Live typing on the fan hub**, people on 777 and in other games can see what you type in Layer’s global chat before you send it. Your 7CLI drafts stay private.
+
 <img src="screens/layer-split.png" width="100%" alt="Layer 777 sign-in on the left and the global chat prompt on the right">
 
 *Simulator preview at the unfolded landscape size with sample chat.*
