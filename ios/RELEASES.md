@@ -1,3 +1,13 @@
+# 7CLI for iPhone and iPad · 0.1.13 build 60
+
+Hold the chat bubble in Layer or tap **…** in 7CLI.
+
+- **Layer updates** (`/patches`) shows the five latest patches and how many people are playing. Choose **Reload Layer** to reconnect after you finish your current activity.
+- **Live typing** (`/typing`) takes you to Layer’s Chat settings. If you enable sharing there, people on 777 and in other games can see what you type in Layer’s global chat before you send it. Your 7CLI drafts stay private.
+- **Duo cover** shows the nearby bug count when the radar is visible. The HUD editor calls it **Nearby bugs** and keeps your saved position.
+
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.60/7CLI-0.1.13-build60-unsigned.ipa) · [AltStore Classic](README.md#altstore-classic) · [Layer guide](README.md#layer-777-and-chat) · [Build in Xcode](README.md#xcode)
+
 # 7CLI for iPhone and iPad · 0.1.13 build 59
 
 **Duo cover terminal.** Tap **Outer** on an unfolded Duo running iOS 27.1 or later. Auto puts live Layer stats above public chat. Open the gear to preview Layer, Chat or Profile. More has Play, Who, Beetle and Clock.

@@ -13,6 +13,15 @@
       "versions": [
         {
           "version": "0.1.13",
+          "buildVersion": "60",
+          "date": "2027-01-01T01:14:03Z",
+          "localizedDescription": "Hold the chat bubble for Layer patch notes and a shortcut to opt-in live typing. Your 7CLI drafts stay private. The Duo cover now shows nearby bug counts.",
+          "downloadURL": "https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.60/7CLI-0.1.13-build60-unsigned.ipa",
+          "size": 1147208,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "0.1.13",
           "buildVersion": "59",
           "date": "2026-12-31T23:20:02Z",
           "localizedDescription": "On an unfolded Duo with iOS 27.1 or later, tap Outer to show live Layer stats above public chat. All devices get a 12-game web arcade and improved Layer radio retry.",
