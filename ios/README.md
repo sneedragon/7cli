@@ -2,7 +2,7 @@
 
 The SwiftUI client for [Sneed’s 7CLI](https://sevensevenseven.net/p/7cli), part of the [7CLI repository](../README.md). Chat on [RemiliaNET](https://www.remilia.net/) and play Layer 777 on the same screen.
 
-[Unsigned IPA · build 60](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.60/7CLI-0.1.13-build60-unsigned.ipa) · [What’s new in build 60](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
+[Unsigned IPA · build 61](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.61/7CLI-0.1.13-build61-unsigned.ipa) · [What’s new in build 61](RELEASES.md) · [Layer controls](#layer-777-and-chat) · [Command guide](#command-guide) · [MIT license](../LICENSE)
 
 <p>
   <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
@@ -14,7 +14,7 @@ These simulator previews use fictional chat and fixed viewport sizes. Tap **Try 
 
 ## Install
 
-Install build 60 with AltStore Classic or sign the unsigned IPA yourself.
+Install build 61 with AltStore Classic or sign the unsigned IPA yourself.
 
 ### AltStore Classic
 

@@ -6,13 +6,13 @@ Unified repo for 7CLI on desktop (zero-dependency Node.js terminal client with `
 
 ## 7CLI on iPhone & Android
 
-### iPhone and iPad · 0.1.13 build 60
+### iPhone and iPad · 0.1.13 build 61
 
 Hold the chat bubble in Layer for **Layer updates** (`/patches`) and **Live typing** (`/typing`). Sharing is optional. Your 7CLI drafts stay private.
 
-On an unfolded Duo, tap **Outer** to see live Layer stats and nearby bug counts above public chat. Use the gear to preview [cover pages](ios/README.md#duo-cover-terminal). Outer is optional and requires iOS 27.1 or later and camera access.
+On an unfolded Duo, tap **Outer** to see live Layer stats, fishing updates and nearby bug counts above public chat. Use the gear to preview [cover pages](ios/README.md#duo-cover-terminal). Outer is optional and requires iOS 27.1 or later and camera access.
 
-[Unsigned IPA · build 60](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.60/7CLI-0.1.13-build60-unsigned.ipa) · [What’s new in build 60](ios/RELEASES.md) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
+[Unsigned IPA · build 61](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.61/7CLI-0.1.13-build61-unsigned.ipa) · [What’s new in build 61](ios/RELEASES.md) · [Build in Xcode](ios/README.md#xcode) · [Command guide](ios/README.md#command-guide)
 
 **[AltStore Classic source](https://raw.githubusercontent.com/sneedragon/7cli/main/ios/altstore.json)** · [Install guide](ios/README.md#altstore-classic)
 

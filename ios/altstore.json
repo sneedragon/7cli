@@ -13,6 +13,15 @@
       "versions": [
         {
           "version": "0.1.13",
+          "buildVersion": "61",
+          "date": "2027-01-02T04:07:54Z",
+          "localizedDescription": "Follow fishing on the Duo cover with lure depth, line tension, catch weight and Derby progress. Open Album → Tide Pools in English for a tide estimate.",
+          "downloadURL": "https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.61/7CLI-0.1.13-build61-unsigned.ipa",
+          "size": 1163530,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "0.1.13",
           "buildVersion": "60",
           "date": "2027-01-01T01:14:03Z",
           "localizedDescription": "Hold the chat bubble for Layer patch notes and a shortcut to opt-in live typing. Your 7CLI drafts stay private. The Duo cover now shows nearby bug counts.",

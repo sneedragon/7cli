@@ -1,3 +1,15 @@
+# 7CLI for iPhone and iPad · 0.1.13 build 61
+
+On an unfolded Duo, tap **Outer** and choose **Auto** or **Layer** to follow a fishing session on the cover.
+
+- Watch lure depth and line tension as you reel. After a catch, the cover shows its weight and any rare morph.
+- Open **Record Board → Derby** to see milestone progress and when a reward is ready. Claim it in Layer.
+- Open **Album → Tide Pools** in English to start an estimated countdown. You can close the album while you fish. Reopen it after the tide turns or you leave the app.
+
+Outer requires iOS 27.1 or later and camera permission. It starts off by default.
+
+[Unsigned IPA](https://github.com/sneedragon/7cli/releases/download/mobile-v0.1.13-build.61/7CLI-0.1.13-build61-unsigned.ipa) · [AltStore Classic](README.md#altstore-classic) · [Layer guide](README.md#layer-777-and-chat) · [Build in Xcode](README.md#xcode)
+
 # 7CLI for iPhone and iPad · 0.1.13 build 60
 
 Hold the chat bubble in Layer or tap **…** in 7CLI.
