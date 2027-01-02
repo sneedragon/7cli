@@ -308,15 +308,20 @@ async function main() {
     '/claim', '/hunt', '/ubc', '/cheese', '/junk', '/faucet', '/cd', '/cooldowns',
     '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
     '/mute-files', '/export', '/import', '/alert', '/bell', '/notify', '/log',
-    '/presence', '/rpc', '/roll', '/flip', '/shrug', '/logout', '/quit',
+    '/presence', '/status', '/rpc', '/roll', '/flip', '/shrug', '/logout', '/quit',
   ];
 
   const numById = new Map();
   const idByNum = new Map();
   let seq = 0;
   const tagsByHandle = new Map();
+  const statusByHandle = new Map();
   const seenHandles = new Set([session.handle]);
   const askedHandles = new Set();
+  const IDLE_MS = 10 * 60_000;
+  let myStatus = 'online';
+  let lastActivityAt = Date.now();
+  let wasIdle = false;
   let lastSpeaker = null;
   let lastSpeakerAt = 0;
 
@@ -328,6 +333,11 @@ async function main() {
         return [hits.length ? hits : ALL_CMDS, line];
       }
       const word = m[2];
+      if (m[1] === '/status') {
+        const clean = word.toLowerCase();
+        const opts = ['online', 'away', 'busy', 'invisible'].filter((s) => s.startsWith(clean));
+        return [opts, word];
+      }
       if (word.startsWith('~') || /^\/(?:mute|unmute|mute-files|u|poke|friend|accept|trophy|beetle)$/.test(m[1])) {
         const clean = word.replace(/^~/, '').toLowerCase();
         const prefix = word.startsWith('~') ? '~' : '';
@@ -417,13 +427,14 @@ async function main() {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
     } else if (!sameGroup) {
       const tags = (tagsByHandle.get(handle) || []).filter((p) => p.tag);
+      const isBusy = statusByHandle.get(handle) === 'busy';
       const first = tags[0] || null;
       const rest = tags.slice(1);
       const firstLen = first ? sanitize(first.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
       const badge = first
-        ? hexBadge(first.tag, first.colour, joinURL(first) || first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
+        ? hexBadge(first.tag, first.colour, isBusy ? null : (joinURL(first) || first.url)) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
         : ' '.repeat(TAG_SLOT);
-      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, joinURL(p) || p.url)).join(' ') : '';
+      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, isBusy ? null : (joinURL(p) || p.url))).join(' ') : '';
       const displayLabel = formatAuthorLabel(authorOf(m), prefs.nameFormat);
       const styledLabel = f.filtered && f.mode === 'soft'
         ? dim(displayLabel)
@@ -513,6 +524,9 @@ async function main() {
       const list = r.data.where[h];
       if (Array.isArray(list) && list.length) tagsByHandle.set(h, list.filter(tag => tag?.tag));
       else tagsByHandle.delete(h);
+      const st = r.data.status?.[h];
+      if (st === 'online' || st === 'away' || st === 'busy') statusByHandle.set(h, st);
+      else statusByHandle.delete(h);
     }
     return handles;
   }
@@ -570,7 +584,7 @@ async function main() {
         const med = block.media.map((x) => `[${x.kind} ${x.url}]`).join(' ');
         appendLog(prefs.logPath || defaultLogPath(), `${new Date(msOf(m.created_at)).toISOString()} ~${handle}: ${[body, med].filter(Boolean).join(' ')}`);
       }
-      if (block.ping && !initial && !older) {
+      if (block.ping && !initial && !older && myStatus !== 'busy') {
         if (prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
         if (notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
       }
@@ -625,7 +639,14 @@ async function main() {
   chat.start();
   rl.prompt();
 
-  const pingTimer = setInterval(() => { if (presenceOn) void activeHub.ping(session.cliToken); }, 60_000);
+  const pingTimer = setInterval(() => {
+    if (!presenceOn) return;
+    const idle = Date.now() - lastActivityAt >= IDLE_MS;
+    wasIdle = idle;
+    void activeHub.ping(session.cliToken, { idle }).then((r) => {
+      if (r?.ok && r.data?.effective) myStatus = r.data.effective;
+    });
+  }, 60_000);
   const tagTimer = setInterval(() => { void refreshTags(); }, 45_000);
   const rpc = new DiscordBridge({
     handle: session.handle,
@@ -636,6 +657,16 @@ async function main() {
   if (rpcOn) rpcOn = rpc.start();
 
   let exiting = false;
+  const markActive = () => {
+    lastActivityAt = Date.now();
+    if (wasIdle && presenceOn && !exiting) {
+      wasIdle = false;
+      void activeHub.ping(session.cliToken, { idle: false }).then((r) => {
+        if (r?.ok && r.data?.effective) myStatus = r.data.effective;
+      });
+    }
+  };
+  process.stdin.on('data', markActive);
   async function shutdown(code = 0) {
     if (exiting) return;
     exiting = true;
@@ -673,6 +704,7 @@ async function main() {
   }
 
   rl.on('line', async (raw) => {
+    markActive();
     const text = raw.trim();
     if (!text) { rl.prompt(); return; }
 
@@ -721,6 +753,7 @@ async function main() {
         '',
         bold('  Session:'),
         '  /presence [on|off]     Toggle live 7CLI tag and user count',
+        '  /status [online|away|busy|invisible] Set availability status',
         '  /rpc [on|off]          Toggle local Discord Rich Presence',
         '  /logout | /quit        Sign out | leave chat and clear 7CLI tag',
         '',
@@ -781,11 +814,40 @@ async function main() {
       }
       return bits.length ? dim(` · ${bits.join(' ')}`) : '';
     };
+    const statusBadge = (h, st) => {
+      if (st === 'away') return ` ${yellow('(away)')}`;
+      if (st === 'busy') return ` ${red('(busy)')}`;
+      return '';
+    };
     if (text === '/who') {
       const handles = await refreshTags();
       const active = (handles || []).filter(h => tagsByHandle.get(h)?.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map((h) => `  ${nameColor(h, h === session.handle)} ${tagsByHandle.get(h).map((p) => `${gameLinks(p)}${richMeta(p)}`).join(' ')}`).join('\n'));
+      else writeLine(active.map((h) => {
+        const st = statusByHandle.get(h);
+        const busy = st === 'busy';
+        return `  ${nameColor(h, h === session.handle)}${statusBadge(h, st)} ${tagsByHandle.get(h).map((p) => `${busy ? hexBadge(p.tag, p.colour, null) : gameLinks(p)}${richMeta(p)}`).join(' ')}`;
+      }).join('\n'));
+      return;
+    }
+    const stCmd = /^\/status(?:\s+(\S+))?$/i.exec(text);
+    if (stCmd) {
+      const want = stCmd[1]?.toLowerCase();
+      if (!want) {
+        writeLine(dim(`  Status: ${myStatus} · usage: /status online|away|busy|invisible`));
+        return;
+      }
+      if (!['online', 'away', 'busy', 'invisible'].includes(want)) {
+        writeLine(yellow('  Use /status online, away, busy, or invisible.'));
+        return;
+      }
+      const res = await activeHub.setStatus(session.cliToken, want);
+      if (!res.ok) { writeLine(yellow('  Could not update status with 777.')); return; }
+      myStatus = res.data?.effective || want;
+      if (want === 'busy') writeLine(red('  Status set to busy (alerts silenced, Join links hidden).'));
+      else if (want === 'invisible') writeLine(dim('  Status set to invisible (hidden everywhere).'));
+      else if (want === 'away') writeLine(yellow('  Status set to away.'));
+      else writeLine(green('  Status set to online.'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -839,12 +901,14 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await activeHub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.filter((p) => p?.tag).map((p) => `${gameLinks(p)}${richMeta(p)}`).join(' ');
+      const st = r.ok ? r.data?.status?.[h] : null;
+      const busy = st === 'busy';
+      const badges = live.filter((p) => p?.tag).map((p) => `${busy ? hexBadge(p.tag, p.colour, null) : gameLinks(p)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
-      const joinUrl = live.map((p) => joinURL(p)).find(Boolean);
+      const joinUrl = busy ? null : live.map((p) => joinURL(p)).find(Boolean);
       const joinLine = joinUrl ? `\n  ${dim('join:')} ${osc8(joinUrl, cyan(joinUrl), NO_COLOR)}` : '';
-      writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}${joinLine}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
+      writeLine(`  ${nameColor(h, h === session.handle)}${statusBadge(h, st)} ${badges || dim('(offline)')}${joinLine}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
       return;
     }
 
